@@ -51,7 +51,7 @@ input,select{font-family:inherit;background:var(--card2);border:1px solid var(--
 .pitch .ln{position:absolute;border:1.5px solid rgba(255,255,255,.35)}
 .slot{position:absolute;transform:translate(-50%,-50%);width:54px;text-align:center;background:none;border:0;padding:0}
 .slot .c{width:34px;height:34px;border-radius:50%;margin:0 auto;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;border:2px solid #fff;background:#12324a;color:#fff}
-.slot .l{font-size:9.5px;font-weight:700;color:#fff;text-shadow:0 1px 2px #000;margin-top:1px;line-height:1.1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.slot .l{width:80px;margin-left:-13px!important;margin-right:-13px!important;font-size:9.5px;font-weight:700;color:#fff;text-shadow:0 1px 2px #000;margin-top:1px;line-height:1.1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .slot.sel .c{outline:3px solid var(--gold)}.slot.bad .c{border-color:var(--red)}
 .score{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
 .score .t{font-weight:800;font-size:13px}.score .g{font-size:26px;font-weight:900;letter-spacing:2px;text-align:center}
@@ -914,7 +914,7 @@ function ZONES(){const a=AR();const L=(t,c)=>`<div class="zl ${c}">${t}</div>`;
  +'<div class="zn zd" style="left:0;right:0;top:30%;border-width:1.5px 0 0"></div><div class="zn zd" style="left:0;right:0;top:66%;border-width:1.5px 0 0"></div><div class="zn zd" style="top:0;bottom:0;left:24%;border-width:0 0 0 1.5px"></div><div class="zn zd" style="top:0;bottom:0;right:24%;border-width:0 0 0 1.5px"></div>'
  +L(a?'هجوم':'Attack','za')+L(a?'وسط':'Midfield','zm')+L(a?'دفاع':'Defence','zb')+L(a?'جناح':'Wing','zw zwl')+L(a?'جناح':'Wing','zw zwr')}
 const PITCH_LN='<div class="ln" style="inset:0;border-radius:0"></div><div class="ln" style="left:0;right:0;top:50%;border-width:1px 0 0"></div><div class="ln" style="left:35%;right:35%;top:38%;bottom:38%;border-radius:50%"></div><div class="ln" style="left:25%;right:25%;top:0;height:16%"></div><div class="ln" style="left:25%;right:25%;bottom:0;height:16%"></div>';
-function mapSlots(t,act,sel){const f=G.slotsOf(t);return f.map((s,i)=>{const p=P(t.lineup[i]);const bad=p&&(p.inj>0||p.susp>0||G.fit(p,s[0])<.9);const out=p&&(p.inj>0||p.susp>0);return`<button class="slot ${sel&&sel.k==='s'&&sel.i===i?'sel':''} ${bad?'bad':''}" data-act="${act}" data-i="${i}" data-id="${p.id}" style="left:${s[1]}%;top:${100-s[2]}%"><div class="pt">${T(s[0])}</div><div class="c">${p.ovr}${out?'<i class="dot"></i>':''}</div><div class="l">${bd(pname(p).split(' ').slice(-1)[0])}</div></button>`}).join('')}
+function mapSlots(t,act,sel){const f=G.slotsOf(t);return f.map((s,i)=>{const p=P(t.lineup[i]);const bad=p&&(p.inj>0||p.susp>0||G.fit(p,s[0])<.9);const out=p&&(p.inj>0||p.susp>0);return`<button class="slot ${sel&&sel.k==='s'&&sel.i===i?'sel':''} ${bad?'bad':''}" data-act="${act}" data-i="${i}" data-id="${p.id}" style="left:${s[1]}%;top:${100-s[2]}%"><div class="pt">${T(s[0])}</div><div class="c">${p.ovr}${out?'<i class="dot"></i>':''}</div><div class="l"${pname(p).split(' ').slice(-1)[0].length>11?' style="font-size:8px"':''}>${bd(pname(p).split(' ').slice(-1)[0])}</div></button>`}).join('')}
 function squadV(){
  const t=ut();const pos=ui.tab.squadPos||'';
  const pl=t.pl.map(P).filter(p=>!pos||p.pos===pos).sort((a,b)=>b.ovr-a.ovr);
