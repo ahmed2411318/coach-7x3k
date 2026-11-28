@@ -70,6 +70,10 @@ input,select{font-family:inherit;background:var(--card2);border:1px solid var(--
 .rslot h4{margin:8px 0 4px}.rslot+.rslot{border-top:1px solid #233;margin-top:10px}
 
 .nlb .bb{bottom:70px;border-radius:14px 14px 0 0}.nlb .pg{padding-bottom:170px}
+
+.slot .pt{font-size:9px;font-weight:800;color:#d9ead9;text-shadow:0 1px 2px #000;line-height:1;margin-bottom:1px}.slot .c{position:relative}.slot .dot{position:absolute;top:-2px;right:-2px;width:10px;height:10px;border-radius:50%;background:var(--red);border:1.5px solid #fff}
+
+.pitch[data-drag] .slot{touch-action:none;-webkit-touch-callout:none;user-select:none}.slot.drag{z-index:5;transform:translate(-50%,-50%) scale(1.25);filter:drop-shadow(0 4px 8px rgba(0,0,0,.6))}.slot.drag .c{outline:3px solid var(--gold)}
 </style></head><body><div id="root"></div><script>/* Football manager engine (pure logic, no DOM). Original code. */
 (function(root){
 'use strict';
@@ -173,9 +177,21 @@ G.newGame=function(seed,userTeamIdx){
  return S};
 // ---------- lineup ----------
 G.avail=function(S,p){return p.inj<=0&&p.susp<=0};
+G.slotsOf=function(t,fname){const f=fname||t.formation;if(t.slots&&t.slotsF===f&&t.slots.length===G.FORMATIONS[f].length)return t.slots;return G.FORMATIONS[f]};
+G.posAt=function(x,y,isGK){if(isGK)return'GK';const w=x<24?-1:x>76?1:0;
+ if(y<34)return w<0?'LB':w>0?'RB':'CB';
+ if(y<56)return w<0?'LB':w>0?'RB':y<46?'DM':'CM';
+ if(y<70)return w<0?'LW':w>0?'RW':y<62?'CM':'AM';
+ if(y<78)return w<0?'LW':w>0?'RW':'AM';
+ return w<0?'LW':w>0?'RW':'ST'};
+G.setSlot=function(S,t,i,x,y){const base=G.slotsOf(t);const gk=base[i][0]==='GK';
+ x=Math.max(5,Math.min(95,x));y=gk?Math.max(3,Math.min(20,y)):Math.max(14,Math.min(96,y));if(gk)x=Math.max(30,Math.min(70,x));
+ if(!(t.slots&&t.slotsF===t.formation&&t.slots.length===base.length)){t.slots=G.FORMATIONS[t.formation].map(s=>s.slice());t.slotsF=t.formation}
+ t.slots[i]=[G.posAt(x,y,gk),Math.round(x),Math.round(y)];return t.slots[i]};
+G.resetSlots=function(t){delete t.slots;delete t.slotsF};
 G.autoLineup=function(S,t,formation){
- if(formation)t.formation=formation;
- const slots=G.FORMATIONS[t.formation];const used=new Set();const out=[];
+ if(formation){if(formation!==t.formation)G.resetSlots(t);t.formation=formation}
+ const slots=G.slotsOf(t);const used=new Set();const out=[];
  // fill GK first, then by scarcity: order slots by position importance
  const order=slots.map((s,i)=>i).sort((a,b)=>(slots[a][0]==='GK'?-1:0)-(slots[b][0]==='GK'?-1:0));
  order.forEach(i=>{let best=null,bs=-1;t.pl.forEach(id=>{if(used.has(id))return;const p=S.players[id];if(!G.avail(S,p))return;const sc=p.ovr*G.fit(p,slots[i][0])*(0.75+p.fit/400);if(sc>bs){bs=sc;best=id}});
@@ -210,7 +226,7 @@ G.Match=function(S,homeId,awayId,opts){
  m.min=0;m.ev=[];m.score={h:0,a:0};m.done=false;m.half=1;m.userSide=opts.userSide||null;
  m.sides={};m.stats={};
  SIDE.forEach((s,i)=>{const t=S.teams.find(x=>x.id===(i?awayId:homeId));
-  const f=G.FORMATIONS[t.formation];
+  const f=G.slotsOf(t);
   const on=t.lineup.map((id,k)=>({id,slot:k,pos:f[k][0],x:f[k][1],y:f[k][2],fit:S.players[id].fit,card:0,off:false,min:0,g:0,a:0,sh:0,form:0}));
   m.sides[s]={t,formation:t.formation,tac:{...t.tac},on,bench:t.bench.slice(),subs:0,used:[],cohes:0,team:t.id,gk:null,injOff:[]};
   m.stats[s]={shots:0,sot:0,corners:0,fouls:0,yc:0,rc:0,poss:0,xg:0,passes:0,offs:0};
@@ -221,7 +237,7 @@ G.Match=function(S,homeId,awayId,opts){
 const MP=G.Match.prototype;
 MP.pl=function(id){return this.S.players[id]};
 MP.teamRatings=function(s){
- const side=this.sides[s];const f=G.FORMATIONS[side.formation];
+ const side=this.sides[s];const f=G.slotsOf(side.t,side.formation);
  let A=0,M=0,D=0,wA=0,wM=0,wD=0,gk=40,gkD=1;
  // full-team denominators from formation slot weights
  f.forEach(sl=>{const w=LW[sl[0]];wA+=w[0];wM+=w[1];wD+=w[2]});
@@ -427,7 +443,7 @@ G.prepRound=function(S){S.teams.forEach(t=>{if(t.id!==S.user)G.autoLineup(S,t)})
  // user lineup: fix unavailable players
  const t=S.teams.find(x=>x.id===S.user);G.fixUserLineup(S,t)};
 G.fixUserLineup=function(S,t){
- const slots=G.FORMATIONS[t.formation];
+ const slots=G.slotsOf(t);
  t.lineup.forEach((id,i)=>{const p=S.players[id];if(!p||p.team!==t.id||!G.avail(S,p)){
    const used=new Set(t.lineup);let best=null,bs=-1;t.bench.concat(t.pl).forEach(b=>{if(used.has(b))return;const q=S.players[b];if(!G.avail(S,q))return;const sc=q.ovr*G.fit(q,slots[i][0]);if(sc>bs){bs=sc;best=b}});
    if(best){t.lineup[i]=best}}});
@@ -834,11 +850,16 @@ function scorers(){
  return ps.length?ps.map((p,i)=>`<div class="row"><b>${i+1}</b><div><div class="nm">${nm(p)}</div><div class="mt">${bd(tn(team(p.team)))}</div></div><div class="rt" style="margin-inline-start:auto"><b>${p.goals}</b></div></div>`).join(''):'<div class="hint">-</div>'}
 // ---------- squad ----------
 function avgR(p){return p.rat.length?n1(p.rat.reduce((a,b)=>a+b,0)/p.rat.length):'-'}
+const PITCH_LN='<div class="ln" style="inset:0;border-radius:0"></div><div class="ln" style="left:0;right:0;top:50%;border-width:1px 0 0"></div><div class="ln" style="left:35%;right:35%;top:38%;bottom:38%;border-radius:50%"></div><div class="ln" style="left:25%;right:25%;top:0;height:16%"></div><div class="ln" style="left:25%;right:25%;bottom:0;height:16%"></div>';
+function mapSlots(t,act,sel){const f=G.slotsOf(t);return f.map((s,i)=>{const p=P(t.lineup[i]);const bad=p&&(p.inj>0||p.susp>0||G.fit(p,s[0])<.9);const out=p&&(p.inj>0||p.susp>0);return`<button class="slot ${sel&&sel.k==='s'&&sel.i===i?'sel':''} ${bad?'bad':''}" data-act="${act}" data-i="${i}" data-id="${p.id}" style="left:${s[1]}%;top:${100-s[2]}%"><div class="pt">${T(s[0])}</div><div class="c">${p.ovr}${out?'<i class="dot"></i>':''}</div><div class="l">${bd(p.n.split(' ').slice(-1)[0])}</div></button>`}).join('')}
 function squadV(){
  const t=ut();const pos=ui.tab.squadPos||'';
  const pl=t.pl.map(P).filter(p=>!pos||p.pos===pos).sort((a,b)=>b.ovr-a.ovr);
+ const view=ui.tab.squadView||'map';
+ const mapCard=view==='map'?`<div class="pitch" data-drag="1" id="squadMap" style="margin:6px 0">${PITCH_LN}${mapSlots(t,'player',null)}</div><div class="hint" style="margin:4px 0 8px">${AR()?'اضغط على لاعب لفتح صفحته، واضغط مطولاً واسحبه لتغيير مكانه. النقطة الحمرا يعني مصاب أو موقوف، والإطار الأحمر يعني بيلعب في مركز مش مركزه.':'Tap a player to open him. Red dot: injured or suspended. Red ring: out of position.'} · ${t.formation}</div><div class="card" id="benchCard"><h4>${AR()?'البدلاء':'Bench'}<span>${t.bench.length}</span></h4><div class="chips" style="flex-wrap:wrap">${t.bench.map(P).map(p=>`<button class="chip" data-act="player" data-id="${p.id}">${T(p.pos)} ${bd(p.n.split(' ').slice(-1)[0])} <bdi dir="ltr">${p.ovr}</bdi></button>`).join('')}</div></div>`:'';
+ const tog=`<div class="chips"><button class="chip ${view==='map'?'on':''}" data-act="sqv" data-v="map">${AR()?'خريطة':'Map'}</button><button class="chip ${view==='list'?'on':''}" data-act="sqv" data-v="list">${AR()?'قائمة':'List'}</button></div>`;
  const exp=t.pl.map(P).filter(p=>p.ct<=1).sort((x,y)=>y.ovr-x.ovr);
- return`<div class="pg">${exp.length?`<div class="card" id="expCard"><h4>${AR()?'عقود بتنتهي':'Expiring contracts'}<span>${exp.length}</span></h4>${exp.map(p=>`<div class="row"><div data-act="player" data-id="${p.id}" style="flex:1"><div class="nm">${nm(p)}</div><div class="mt">${posT(p.pos)} · ${ovrB(p)} · ${money(p.w)}</div></div><button class="btn p" data-act="renew" data-id="${p.id}">${AR()?'جدد':'Renew'}</button></div>`).join('')}</div>`:''}<div class="chips">${['',...G.POS].map(x=>`<button class="chip ${pos===x?'on':''}" data-act="tab" data-k="squadPos" data-v="${x}">${x?T(x):T('all')}</button>`).join('')}</div>
+ return`<div class="pg">${tog}${mapCard}${exp.length?`<div class="card" id="expCard"><h4>${AR()?'عقود بتنتهي':'Expiring contracts'}<span>${exp.length}</span></h4>${exp.map(p=>`<div class="row"><div data-act="player" data-id="${p.id}" style="flex:1"><div class="nm">${nm(p)}</div><div class="mt">${posT(p.pos)} · ${ovrB(p)} · ${money(p.w)}</div></div><button class="btn p" data-act="renew" data-id="${p.id}">${AR()?'جدد':'Renew'}</button></div>`).join('')}</div>`:''}<div class="chips">${['',...G.POS].map(x=>`<button class="chip ${pos===x?'on':''}" data-act="tab" data-k="squadPos" data-v="${x}">${x?T(x):T('all')}</button>`).join('')}</div>
  <div class="card">${pl.map(p=>`<div class="row" data-act="player" data-id="${p.id}">${posT(p.pos)}<div><div class="nm">${nm(p)}</div><div class="mt">${p.age} · ${T('fit')} ${Math.round(p.fit)}% · ${p.goals}G ${p.ast}A</div></div><div class="rt" style="margin-inline-start:auto">${ovrB(p)}<div>${status(p)}</div></div></div>`).join('')}</div></div>`}
 function playerV(){
  const p=P(ui.p.id);const mine=p.team===S.user;const tm_=p.team?team(p.team):null;
@@ -879,13 +900,13 @@ function spCard(t){
   return`<div class="kv"><span>${lab}</span><b>${nm(p)} · <bdi dir="ltr">${at}</bdi></b></div><div class="hint" style="margin:2px 0 8px;display:flex;justify-content:space-between;align-items:center"><span>${cur?(AR()?'اخترته بنفسك':'Your pick'):(AR()?'تلقائي: الأفضل':'Auto: best')}</span><span><button class="btn" data-act="sp" data-k="${k}" style="padding:2px 10px">${AR()?'غيّر':'Change'}</button>${cur?` <button class="btn" data-act="sp" data-k="${k}" data-auto="1" style="padding:2px 10px">${AR()?'تلقائي':'Auto'}</button>`:''}</span></div>`};
  return`<div class="card" id="spCard"><h4>${AR()?'الكرات الثابتة':'Set pieces'}</h4>${row('pen',AR()?'ضربات الجزاء':'Penalties')}${row('fk',AR()?'الأخطاء المباشرة':'Free kicks')}${row('cor',AR()?'الركنيات':'Corners')}</div>`}
 function tacV(){
- const t=ut();const f=G.FORMATIONS[t.formation];const sel=ui.p.sel;
- const slots=f.map((s,i)=>{const p=P(t.lineup[i]);const bad=p&&(p.inj>0||p.susp>0||G.fit(p,s[0])<.9);return`<button class="slot ${sel&&sel.k==='s'&&sel.i===i?'sel':''} ${bad?'bad':''}" data-act="slot" data-i="${i}" style="left:${s[1]}%;top:${100-s[2]}%"><div class="c">${p.ovr}</div><div class="l">${bd(p.n.split(' ').slice(-1)[0])}</div></button>`}).join('');
+ const t=ut();const f=G.slotsOf(t);const sel=ui.p.sel;
+ const slots=mapSlots(t,'slot',sel);
  const benchL=t.bench.map(P);const res=t.pl.filter(id=>!t.lineup.includes(id)&&!t.bench.includes(id)).map(P);
  const rowF=(p,k)=>`<div class="row" data-act="pick" data-k="${k}" data-id="${p.id}" style="${sel&&sel.k===k&&sel.id===p.id?'outline:2px solid var(--gold);border-radius:8px':''}">${posT(p.pos)}<div class="nm">${nm(p)}</div><div class="rt" style="margin-inline-start:auto">${ovrB(p)} ${status(p)}</div></div>`;
  return`<div class="pg"><div class="chips">${Object.keys(G.FORMATIONS).map(x=>`<button class="chip ${t.formation===x?'on':''}" data-act="form" data-v="${x}">${x}</button>`).join('')}</div>
- <div class="pitch"><div class="ln" style="inset:0;border-radius:0"></div><div class="ln" style="left:0;right:0;top:50%;border-width:1px 0 0"></div><div class="ln" style="left:35%;right:35%;top:38%;bottom:38%;border-radius:50%"></div><div class="ln" style="left:25%;right:25%;top:0;height:16%"></div><div class="ln" style="left:25%;right:25%;bottom:0;height:16%"></div>${slots}</div>
- <div class="hint" style="margin:6px 0">${AR()?'اضغط لاعب أو خانة ثم لاعب تاني لتبديلهم':'Tap a slot or player, then another to swap'} · OVR ${G.teamOvr(S,t)}</div>
+ <div class="pitch" data-drag="1" id="tacMap">${PITCH_LN}${slots}</div>${t.slots&&t.slotsF===t.formation?`<div style="margin:6px 0"><button class="btn w" data-act="slotreset" id="slotReset">${AR()?'رجّع مراكز التشكيلة الأصلية':'Reset to formation positions'}</button></div>`:''}
+ <div class="hint" style="margin:6px 0">${AR()?'اضغط لاعب أو خانة ثم لاعب تاني لتبديلهم. اضغط مطولاً واسحب اللاعب لتغيير مكانه على الملعب.':'Tap a slot or player, then another to swap. Long-press and drag a player to move him on the pitch.'} · OVR ${G.teamOvr(S,t)}</div>
  <div class="card"><h4>${T('ment')}</h4><div class="seg">${T('m5').map((x,i)=>`<button class="${t.tac.ment===i?'on':''}" data-act="tac" data-k="ment" data-v="${i}">${x}</button>`).join('')}</div>
  <h4 style="margin-top:12px">${T('press')}</h4><div class="seg">${T('p5').map((x,i)=>`<button class="${t.tac.press===i?'on':''}" data-act="tac" data-k="press" data-v="${i}">${x}</button>`).join('')}</div>
  <h4 style="margin-top:12px">${T('line')}</h4><div class="seg">${T('l3').map((x,i)=>`<button class="${t.tac.line===i?'on':''}" data-act="tac" data-k="line" data-v="${i}">${x}</button>`).join('')}</div></div>
@@ -1068,7 +1089,7 @@ function sheetV(){
   const best=Object.keys(res.rat).map(id=>({id,r:res.rat[id].r})).sort((a,b)=>b.r-a.r).slice(0,3);
   return`<div style="text-align:center"><div class="hint">${T('ft')}</div><div class="big" style="font-size:30px" id="finScore">${SC(res.hg,res.ag)}</div><div class="hint">${bd(tn(team(res.h)))} vs ${bd(tn(team(res.a)))}</div></div><div class="card" style="margin-top:10px">${sc||'<div class="hint">0 - 0</div>'}</div>
   <div class="card"><div class="kv"><span>${T('poss')}</span><b>${SC(ph+'%',(100-ph)+'%')}</b></div><div class="kv"><span>${T('shots')}</span><b>${SC(s.h.shots,s.a.shots)}</b></div><div class="kv"><span>${T('sot')}</span><b>${SC(s.h.sot,s.a.sot)}</b></div><div class="kv"><span>${T('yc')}/${T('rc')}</span><b>${SC(s.h.yc+'/'+s.h.rc,s.a.yc+'/'+s.a.rc)}</b></div>${ctRows(s)}</div>
-  <div class="card"><h4>${AR()?'الأفضل':'Top rated'}</h4>${best.map(b=>`<div class="kv" style="color:var(--txt)"><span>${bd(P(b.id).n)}</span><b>${b.r}</b></div>`).join('')}</div><button class="btn p w" data-act="mfinish" id="finBtn">${T('cont')}</button>`}
+  <div class="card"><h4>${AR()?'الأفضل':'Top rated'}</h4>${best.map(b=>`<div class="kv" style="color:var(--txt)"><span>${bd(P(b.id).n)}</span><b><bdi dir="ltr">${n1(b.r)}</bdi></b></div>`).join('')}</div><button class="btn p w" data-act="mfinish" id="finBtn">${T('cont')}</button>`}
  return''}
 function refreshSheet(){const sh=$('#sheet');if(!sh)return;sh.classList.toggle('on',!!ui.sheet);$('#sheetbox').innerHTML=ui.sheet?sheetV():''}
 function preview(){return{h:M.sides.h.team,a:M.sides.a.team,hg:M.score.h,ag:M.score.a,stats:M.stats,ev:M.ev,rat:JSON.parse(JSON.stringify(M.ratings))}}
@@ -1110,6 +1131,26 @@ function signIt(){
  if(r.res==='counter'){b.msg=(AR()?'اللاعب قريب. عايز أجر ':'Close. He wants ')+money(r.counter)+(AR()?' وعقد '+r.d.years+' سنين':' and a '+r.d.years+'-year deal');return render()}
  b.msg=AR()?'اللاعب رفض العرض. الأجر بعيد عن طلبه.':'Player rejected. Wage far from his demand.';render()}
 // ---------- events ----------
+
+// ---- long-press drag on pitch maps ----
+let DR=null,DRsuppress=0;
+document.addEventListener('pointerdown',e=>{
+ const sl=e.target.closest&&e.target.closest('.pitch[data-drag] .slot');if(!sl||DR)return;
+ const pitch=sl.closest('.pitch');const i=+sl.dataset.i;
+ DR={sl,pitch,i,x0:e.clientX,y0:e.clientY,on:false,pid:e.pointerId,timer:setTimeout(()=>{if(!DR)return;DR.on=true;sl.classList.add('drag');if(navigator.vibrate)try{navigator.vibrate(18)}catch(_){}} ,380)}});
+document.addEventListener('pointermove',e=>{
+ if(!DR||e.pointerId!==DR.pid)return;
+ if(!DR.on){if(Math.hypot(e.clientX-DR.x0,e.clientY-DR.y0)>10){clearTimeout(DR.timer);DR=null}return}
+ const r=DR.pitch.getBoundingClientRect();const x=Math.max(3,Math.min(97,(e.clientX-r.left)/r.width*100));const y=Math.max(3,Math.min(97,100-(e.clientY-r.top)/r.height*100));
+ DR.x=x;DR.y=y;DR.sl.style.left=x+'%';DR.sl.style.top=(100-y)+'%';
+ const gk=G.slotsOf(ut())[DR.i][0]==='GK';const pt=DR.sl.querySelector('.pt');if(pt)pt.textContent=T(G.posAt(x,Math.max(14,y),gk));
+ e.preventDefault()},{passive:false});
+document.addEventListener('touchmove',e=>{if(DR&&DR.on)e.preventDefault()},{passive:false});
+function endDrag(e,cancel){if(!DR||(e&&e.pointerId!==DR.pid))return;clearTimeout(DR.timer);const d=DR;DR=null;
+ if(d.on){DRsuppress=Date.now();d.sl.classList.remove('drag');if(!cancel&&d.x!=null){G.setSlot(S,ut(),d.i,d.x,d.y);autosave()}render()}}
+document.addEventListener('pointerup',e=>endDrag(e,false));document.addEventListener('pointercancel',e=>endDrag(e,true));
+document.addEventListener('contextmenu',e=>{if(e.target.closest&&e.target.closest('.pitch[data-drag]'))e.preventDefault()});
+document.addEventListener('click',e=>{if(Date.now()-DRsuppress<450){e.stopPropagation();e.preventDefault()}},true);
 document.addEventListener('click',e=>{
  const el=e.target.closest('[data-act]');if(!el)return;const a=el.dataset.act;
  if(el.tagName==='INPUT'||el.tagName==='SELECT')return;
@@ -1126,6 +1167,8 @@ document.addEventListener('click',e=>{
   case'rnd':{const r=(ui.p.round!=null?ui.p.round:Math.min(S.round,S.fixtures.length-1))+ +d.d;ui.p.round=Math.max(0,Math.min(S.fixtures.length-1,r));render();break}
   case'player':go('player',{id:d.id});break;
   case'star':{S.shortlist=S.shortlist||[];const i=S.shortlist.indexOf(d.id);if(i>=0)S.shortlist.splice(i,1);else{S.shortlist.push(d.id);const mm=G.mgr(S);mm.seen=mm.seen||{};if(!mm.seen[d.id]){mm.seen[d.id]=1;G.xp(S,'scout',2)}}render();autosave();break}
+  case'slotreset':{G.resetSlots(ut());G.fixUserLineup(S,ut());ui.p.sel=null;render();autosave();break}
+  case'sqv':{ui.tab.squadView=d.v;render();break}
   case'form':{G.autoLineup(S,ut(),d.v);ui.p.sel=null;render();autosave();break}
   case'tac':{ut().tac[d.k]=+d.v;render();autosave();break}
   case'auto':{G.autoLineup(S,ut());ui.p.sel=null;render();autosave();break}
