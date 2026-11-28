@@ -319,7 +319,9 @@ MP.stepMin=function(){
    const lineOpp=(def.tac.line-1)*.05; // high line: more space behind
    if(r()<.34+.22*(q-.5)*2+lineOpp*.5){
     // shot
-    const cw=G.ctWeights(m,att);const ctp=wpick(r,Object.keys(cw),k=>cw[k]);const shooter=m.pickShooter(att,ctp);
+    const cw=G.ctWeights(m,att);const ctp=wpick(r,Object.keys(cw),k=>cw[k]);
+    if((ctp==='cross'&&r()<.008)||(ctp==='through'&&r()<.003)){if(G.ownGoal(m,s,o,ctp,min,evs))return}
+    const shooter=m.pickShooter(att,ctp);
     const sp=m.pl(shooter.id);
     const gap=R[s].A-R[o].D;
     let xg=clamp((.062+gap*.0017+(sp.shoot-65)*.0011)*G.CT[ctp].mx/G.CTM0,.02,.35);
@@ -338,11 +340,12 @@ MP.stepMin=function(){
       if(r()<.28){m.stats[s].corners++;ev.corner=true}}
     else{ev.res=r()<.45?'block':'off';if(ev.res==='block'&&r()<.3){m.stats[s].corners++;ev.corner=true}}
     ev.xg=Math.round(xg*100)/100;evs.push(ev);
-    if(ev.corner){const tk=G.spTaker(att,'cor',m);const heads=att.on.filter(x=>!x.off&&x.pos!=='GK'&&x.id!==tk.id);
-     const hs=wpick(r,heads,x=>Math.pow(m.pl(x.id).phys*.5+m.pl(x.id).shoot*.5,2));
+    if(ev.corner){const tk=G.spTaker(att,'cor',m);{const cs=m.stats[s];cs.ct=cs.ct||{};cs.ct.corner=(cs.ct.corner||0)+1}
+     if(r()<.0035&&G.ownGoal(m,s,o,'corner',min,evs))return;const heads=att.on.filter(x=>!x.off&&x.pos!=='GK'&&x.id!==tk.id);
+     const hs=wpick(r,heads,x=>Math.pow(m.pl(x.id).phys*.5+m.pl(x.id).shoot*.5,2)*(att.t.roles&&att.t.roles[x.id]==='target'?1.5:1));
      const pc=clamp(.03+(m.pl(tk.id).set-60)*.0006+(hs?(m.pl(hs.id).phys-60)*.0004:0),.01,.09)*(1-gkq);
      if(hs&&r()<pc){m.score[s]++;hs.g++;m.ratings[hs.id].g++;m.ratings[hs.id].r+=1.1;tk.a++;m.ratings[tk.id].a++;m.ratings[tk.id].r+=.7;m.stats[s].shots++;m.stats[s].sot++;hs.sh++;
-      evs.push({min,type:'shot',team:s,pid:hs.id,aid:tk.id,res:'goal',cornerGoal:true,xg:pc,score:[m.score.h,m.score.a]})}}
+      evs.push({min,type:'shot',team:s,pid:hs.id,aid:tk.id,res:'goal',cornerGoal:true,ct:'corner',xg:pc,score:[m.score.h,m.score.a]})}}
    }else{
     evs.push({min,type:'att',team:s}) // attack without shot (anim only)
    }
@@ -354,8 +357,8 @@ MP.stepMin=function(){
   if(r()<lam){m.stats[s].fouls++;const fp=wpick(r,att.on.filter(x=>!x.off&&x.pos!=='GK'),x=>(150-m.pl(x.id).def)*(x.pos==='CB'||x.pos==='DM'?1.3:1));
    if(!fp)return;const ev={min,type:'foul',team:s,pid:fp.id};
    const inBox=r()<.011;
-   if(!inBox&&r()<.12){const os=i?'h':'a';const tk=G.spTaker(opp,'fk',m);if(tk){const pg=clamp(.045+(m.pl(tk.id).set-60)*.0011,.01,.15);m.stats[os].shots++;tk.sh++;m.ratings[tk.id].sh++;
-     if(r()<pg){m.score[os]++;tk.g++;m.ratings[tk.id].g++;m.ratings[tk.id].r+=1.2;m.stats[os].sot++;evs.push({min,type:'shot',team:os,pid:tk.id,res:'goal',fk:true,xg:pg,score:[m.score.h,m.score.a]})}
+   if(!inBox&&r()<.12){const os=i?'h':'a';const tk=G.spTaker(opp,'fk',m);if(tk){const pg=clamp(.045+(m.pl(tk.id).set-60)*.0011,.01,.15);m.stats[os].shots++;tk.sh++;m.ratings[tk.id].sh++;{const cs=m.stats[os];cs.ct=cs.ct||{};cs.ct.fk=(cs.ct.fk||0)+1}
+     if(r()<pg){m.score[os]++;tk.g++;m.ratings[tk.id].g++;m.ratings[tk.id].r+=1.2;m.stats[os].sot++;evs.push({min,type:'shot',team:os,pid:tk.id,res:'goal',fk:true,ct:'fk',xg:pg,score:[m.score.h,m.score.a]})}
      else{evs.push({min,type:'shot',team:os,pid:tk.id,res:r()<.4?'save':'off',fk:true,xg:pg});if(r()<.4)m.stats[os].sot++}}}
    let pc=(.13+.03*(att.tac.press-2))*(fp.card?.45:1);
    if(r()<pc){fp.card++;m.stats[s].yc++;m.pl(fp.id).yc++;ev.card=fp.card>=2?'red2':'yellow';m.ratings[fp.id].r-=.3;
@@ -578,6 +581,10 @@ Object.keys(G.ROLE_CT).forEach(k=>{G.ROLES[k].ct=G.ROLE_CT[k]});
 G.ctBoost=function(t,p,pos){const o={};const ks=new Set([t.roles&&t.roles[p.id],t.roles2&&t.roles2[p.id]].filter(Boolean));
  ks.forEach(k=>{const R=G.ROLES[k];if(!R||!R.ct||R.pos.indexOf(pos)<0)return;const ph=(t.roles&&t.roles[p.id]===k)?'ip':'oop';const e=G.roleEff(p,k,pos,ph);if(!e)return;const sv=Math.max(0,e.eff)*(e.fam/100);for(const c in R.ct)o[c]=(o[c]||0)+R.ct[c]*sv});return o};
 G.ctWeights=function(m,side){const w=Object.assign({},G.CTBASE);side.on.forEach(o=>{if(o.off||o.pos==='GK')return;const b=G.ctBoost(side.t,m.S.players[o.id],o.pos);for(const c in b)w[c]+=.07*b[c]});return w};
+G.ownGoal=function(m,s,o,ct,min,evs){const def=m.sides[o];const c=def.on.filter(x=>!x.off&&x.pos!=='GK');if(!c.length)return false;
+ const og=wpick(m.r||Math.random,c,x=>x.pos==='CB'?3:(x.pos==='LB'||x.pos==='RB')?2:x.pos==='DM'?1.5:1);if(!og)return false;
+ m.score[s]++;m.stats[o].og=(m.stats[o].og||0)+1;m.ratings[og.id].r-=1.2;const cs=m.stats[s];cs.ct=cs.ct||{};cs.ct.og=(cs.ct.og||0)+1;
+ evs.push({min,type:'shot',team:s,pid:og.id,res:'goal',og:true,ct:'og',via:ct,xg:0,score:[m.score.h,m.score.a]});return true};
 G.setPiece=function(S,kind,pid){const t=S.teams.find(x=>x.id===S.user);if(['pen','fk','cor'].indexOf(kind)<0)return{ok:false};
  const p=S.players[pid];if(pid&&(!p||!t.pl.includes(pid)||p.pos==='GK'))return{ok:false};t.sp=t.sp||{};if(pid)t.sp[kind]=pid;else delete t.sp[kind];return{ok:true}};
 G.spTaker=function(side,kind,m){const attr=kind==='pen'?'pen':'set';const t=side.t;const on=side.on.filter(x=>!x.off&&x.pos!=='GK');
@@ -1030,16 +1037,16 @@ const CMT={
  en:{goal:['GOAL! {p} scores','{p} finds the net','Goal! {p} from inside the box'],save:['{p} shoots, great save','Shot from {p}, saved'],off:['{p} shoots wide','{p} misses the chance'],block:['{p} shot is blocked','{p} shoots, defence clears'],yellow:['Yellow card for {p}','{p} is booked'],red:['Red card! {p} is off','{p} sent off'],red2:['Second yellow, {p} sent off'],pen:['Penalty!'],pgoal:['{p} scores from the spot'],psave:['Penalty from {p} saved'],poff:['{p} puts the penalty wide'],injury:['{p} injured ({d} days)'],sub:['Sub: {i} on for {o}'],ht:['Half time'],ft:['Full time'],ko:['Kick off'],form:['Formation changed to {f}']}};
 function cmtText(k,vars){const arr=CMT[L()][k];let s=arr[Math.floor(Math.random()*arr.length)];Object.keys(vars||{}).forEach(x=>s=s.replace('{'+x+'}',vars[x]));return s}
 const sn=id=>bd(pname(P(id)).split(' ').slice(-1)[0]);
-const GT={ar:{cross:['برأسية من عرضية {a}','من عرضية {a}'],through:['ينفرد بعد تمريرة بينية من {a}'],close:['من مسافة قريبة بعد تمريرة {a}'],cutin:['بعد ما دخل من الجناح، تمريرة {a}'],long:['بتسديدة بعيدة'],link:['بعد ربط لعب مع {a}'],counter:['من هجمة مرتدة، تمريرة {a}']},
- ar0:{cross:['برأسية من عرضية','من عرضية'],through:['ينفرد بالحارس'],close:['من مسافة قريبة'],cutin:['بعد ما دخل من الجناح وسدد'],long:['بتسديدة بعيدة'],link:['بعد ربط لعب'],counter:['من هجمة مرتدة']},
- en:{cross:['with a header from {a}\'s cross','from {a}\'s cross'],through:['through on goal, ball from {a}'],close:['from close range, set up by {a}'],cutin:['cutting in from the wing, pass from {a}'],long:['with a long shot'],link:['after link-up with {a}'],counter:['on the counter, pass from {a}']},
- en0:{cross:['with a header','from a cross'],through:['one on one'],close:['from close range'],cutin:['cutting in and shooting'],long:['with a long shot'],link:['after link-up play'],counter:['on the counter']}};
-function goalSuffix(e){if(!e.ct)return'';const lg=L()==='ar'?'ar':'en';const has=!!e.aid;const arr=GT[has?lg:lg+'0'][e.ct];if(!arr)return'';let k=e.ct==='cross'?(e.head?0:1):0;let t=arr[Math.min(k,arr.length-1)];if(has)t=t.replace('{a}',sn(e.aid));return' - '+t}
+const GT={ar:{cross:['برأسية من عرضية {a}','من عرضية {a}'],through:['ينفرد بعد تمريرة بينية من {a}'],close:['من مسافة قريبة بعد تمريرة {a}'],cutin:['بعد ما دخل من الجناح، تمريرة {a}'],long:['بتسديدة بعيدة'],link:['بعد ربط لعب مع {a}'],counter:['من هجمة مرتدة، تمريرة {a}'],corner:['برأسية من ركنية {a}'],fk:['من ضربة حرة مباشرة']},
+ ar0:{cross:['برأسية من عرضية','من عرضية'],through:['ينفرد بالحارس'],close:['من مسافة قريبة'],cutin:['بعد ما دخل من الجناح وسدد'],long:['بتسديدة بعيدة'],link:['بعد ربط لعب'],counter:['من هجمة مرتدة'],corner:['برأسية من ركنية'],fk:['من ضربة حرة مباشرة']},
+ en:{cross:['with a header from {a}\'s cross','from {a}\'s cross'],through:['through on goal, ball from {a}'],close:['from close range, set up by {a}'],cutin:['cutting in from the wing, pass from {a}'],long:['with a long shot'],link:['after link-up with {a}'],counter:['on the counter, pass from {a}'],corner:['with a header from {a}\'s corner'],fk:['from a direct free kick']},
+ en0:{cross:['with a header','from a cross'],through:['one on one'],close:['from close range'],cutin:['cutting in and shooting'],long:['with a long shot'],link:['after link-up play'],counter:['on the counter'],corner:['with a header from a corner'],fk:['from a direct free kick']}};
+function goalSuffix(e){if(e.og)return L()==='ar'?' - هدف عكسي':' - own goal';if(!e.ct)return'';const lg=L()==='ar'?'ar':'en';const has=!!e.aid;const arr=GT[has?lg:lg+'0'][e.ct];if(!arr)return'';let k=e.ct==='cross'?(e.head?0:1):0;let t=arr[Math.min(k,arr.length-1)];if(has)t=t.replace('{a}',sn(e.aid));return' - '+t}
 function ctRows(s){const ar=L()==='ar';const g=(x,k)=>(x.ct&&x.ct[k])||0;const row=(l,a,b)=>`<div class="kv" style="color:var(--txt)"><b>${a}</b><span>${l}</span><b>${b}</b></div>`;
- return row(ar?'فرص من عرضيات':'Crosses',g(s.h,'cross'),g(s.a,'cross'))+row(ar?'تمريرات حاسمة للتسديد':'Key passes',s.h.key||0,s.a.key||0)+row(ar?'بينيات':'Through balls',g(s.h,'through'),g(s.a,'through'))+row(ar?'فرص من مرتدات':'Counters',g(s.h,'counter'),g(s.a,'counter'))+row(ar?'تسديد بعيد':'Long shots',g(s.h,'long'),g(s.a,'long'))+row(ar?'قريبة من المرمى':'Close range',g(s.h,'close'),g(s.a,'close'))}
+ return row(ar?'فرص من عرضيات':'Crosses',g(s.h,'cross'),g(s.a,'cross'))+row(ar?'تمريرات حاسمة للتسديد':'Key passes',s.h.key||0,s.a.key||0)+row(ar?'بينيات':'Through balls',g(s.h,'through'),g(s.a,'through'))+row(ar?'فرص من مرتدات':'Counters',g(s.h,'counter'),g(s.a,'counter'))+row(ar?'تسديد بعيد':'Long shots',g(s.h,'long'),g(s.a,'long'))+row(ar?'قريبة من المرمى':'Close range',g(s.h,'close'),g(s.a,'close'))+row(ar?'فرص من ركنيات':'Corner chances',g(s.h,'corner'),g(s.a,'corner'))+row(ar?'ضربات حرة مباشرة':'Direct free kicks',g(s.h,'fk'),g(s.a,'fk'))+row(ar?'أهداف عكسية لصالحه':'Own goals gained',g(s.h,'og'),g(s.a,'og'))}
 function evLines(e){
  const out=[];let k,cls='',v={};
- if(e.type==='shot'){k=e.res==='goal'?'goal':e.res;v.p=sn(e.pid);if(e.res==='goal')cls='goal';out.push({min:e.min,txt:cmtText(k,v)+(e.res==='goal'?goalSuffix(e):''),cls})}
+ if(e.type==='shot'){k=e.res==='goal'?'goal':e.res;v.p=sn(e.pid);if(e.res==='goal')cls='goal';out.push({min:e.min,txt:(e.og?(L()==='ar'?'هدف عكسي! '+v.p+' يحوّل الكرة في مرماه':'Own goal! '+v.p+' puts it into his own net'):cmtText(k,v)+(e.res==='goal'?goalSuffix(e):'')),cls})}
  else if(e.type==='foul'){
   if(e.card){out.push({min:e.min,txt:cmtText(e.card,{p:sn(e.pid)}),cls:e.card==='yellow'?'yel':'red'})}
   if(e.pen){out.push({min:e.min,txt:cmtText('pen'),cls:'yel'});const pd=e.pdata;out.push({min:e.min,txt:cmtText(pd.res==='goal'?'pgoal':pd.res==='save'?'psave':'poff',{p:sn(pd.pid)}),cls:pd.res==='goal'?'goal':''})}}
