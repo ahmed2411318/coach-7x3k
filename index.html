@@ -207,6 +207,18 @@ select{appearance:none;-webkit-appearance:none;background-image:url("data:image/
 .eur.z1{border-inline-start-color:#2fd37f}.eur.z2{border-inline-start-color:#f4c95d}.eur.z3{border-inline-start-color:#ef5b5b;opacity:.7}
 .eur.me{background:linear-gradient(90deg,rgba(60,214,190,.25),rgba(60,214,190,.04));font-weight:800;opacity:1}
 .zd{display:inline-block;width:8px;height:8px;border-radius:50%;margin-inline:6px 3px}.zd.z1{background:#2fd37f}.zd.z2{background:#f4c95d}.zd.z3{background:#ef5b5b}
+
+.tb{display:flex;flex-direction:column;gap:4px;padding:5px 8px 6px;border-top:1px dashed rgba(255,255,255,.1);background:rgba(0,0,0,.2)}
+.tb .ch{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10px;color:var(--mut)}
+.tb .ch b{color:var(--gold);font-weight:800;padding:0 7px;border:1px solid rgba(240,180,60,.45);border-radius:9px;background:rgba(240,180,60,.08)}
+.pk{display:flex;flex-direction:column;gap:3px}
+.pk div{display:flex;align-items:center;gap:4px}
+.pk i{width:8px;height:8px;border-radius:50%;background:#2fd37f;box-shadow:0 0 4px rgba(47,211,127,.5)}
+.pk i.x{background:#e5484d;box-shadow:0 0 4px rgba(229,72,77,.5)}
+.pk em{font-style:normal;font-size:10px;font-weight:800;margin-inline-start:auto;color:var(--txt)}
+.toast.tw{padding:8px 10px;min-width:210px;text-align:start}
+.toast.tw .tb{margin-top:6px;border-radius:8px;border-top:0;background:rgba(0,0,0,.25)}
+.pk i.n{background:transparent;border:1px solid #3d4d5b;box-shadow:none;width:6px;height:6px}
 </style></head><body><div id="root"></div><script>/* Football manager engine (pure logic, no DOM). Original code. */
 (function(root){
 'use strict';
@@ -1084,11 +1096,20 @@ G.cupActive=function(S){const c=G.cup(S);return !!(c&&!c.none)};
 G.cupStageNow=function(S){const c=G.cup(S);if(!c||c.none||c.champ)return null;if(S.round!==G.CUP.at[c.stage])return null;return c.stages[c.stage]};
 G.cupUserTie=function(S){const st=G.cupStageNow(S);if(!st)return null;const t=st.ties.find(x=>!x.done&&(x.h===S.user||x.a===S.user));if(!t)return null;t.cup=true;t.stage=G.cup(S).stage;return t};
 G.cupDate=function(S,stage){return G.dateOf(S,G.CUP.at[stage])-3};
+// real kick-by-kick shootout: A,B alternate; best of 5 with early finish when one side cannot be caught, then sudden death pairs
+G.shootout=function(r,pa,pb){const k=[];let sa=0,sb=0,ta=0,tb=0;
+ const dec=()=>{ // is it decided within the first 5 each?
+  if(ta<=5&&tb<=5||true){const ra=Math.max(0,5-ta),rb=Math.max(0,5-tb);if(ta<5||tb<5){if(sa>sb+rb)return 1;if(sb>sa+ra)return 2}}return 0};
+ while(ta<5||tb<5){ // regulation
+  if(ta<=tb&&ta<5){const g=r()<pa?1:0;k.push(g);sa+=g;ta++}else{const g=r()<pb?1:0;k.push(g);sb+=g;tb++}
+  if(dec())break}
+ let guard=0;
+ if(!dec()&&sa===sb)while(sa===sb&&guard++<60){const x=r()<pa?1:0,y=r()<pb?1:0;k.push(x,y);sa+=x;sb+=y}
+ if(sa===sb){k.push(1,0);sa++}
+ return{pk:k,pen:[sa,sb]}};
 G.cupPens=function(S,tie){const r=G.rng((S.seed^(tie.h.charCodeAt(1)*977)^(tie.a.charCodeAt(1)*131)^(S.season*17))>>>0);
  const oh=G.teamOvr(S,S.teams.find(x=>x.id===tie.h)),oa=G.teamOvr(S,S.teams.find(x=>x.id===tie.a));
- const ph=Math.max(.35,Math.min(.65,.5+(oh-oa)*.006));const hw=r()<ph;
- let a=3+Math.floor(r()*3),b=a-1-Math.floor(r()*2);if(b<0)b=0;if(b>=a)b=a-1;
- return hw?[a,b]:[b,a]};
+ const d=(oh-oa)*.003;const s=G.shootout(r,Math.max(.6,Math.min(.9,.76+d)),Math.max(.6,Math.min(.9,.76-d)));tie.pk=s.pk;return s.pen};
 G.cupSettle=function(S,tie,hg,ag){tie.done=true;tie.hg=hg;tie.ag=ag;
  if(hg>ag)tie.w=tie.h;else if(ag>hg)tie.w=tie.a;else{const r=G.rng((S.seed*29+S.season*101+tie.h.charCodeAt(1)*7+tie.a.charCodeAt(1)*13+(tie.stage||0))>>>0);const bh=G.teamOf(S,tie.h).base,ba=G.teamOf(S,tie.a).base;const d=bh-ba+2.5;const pz=(l)=>{const L=Math.exp(-l);let k=0,q=1;do{k++;q*=r()}while(q>L&&k<8);return k-1};const eh=pz(.42*Math.exp(d*.05)),ea=pz(.36*Math.exp(-d*.05));tie.et=[eh,ea];
   if(eh>ea)tie.w=tie.h;else if(ea>eh)tie.w=tie.a;else{const p=G.cupPens(S,tie);tie.pen=p;tie.w=p[0]>p[1]?tie.h:tie.a}}
@@ -1273,8 +1294,7 @@ G.euTieDecide=function(S,k,st,ti){const c=S.eu.comps[k],t=c.ties[st][ti];
   const ea=poisson(r,.42*Math.exp(d*.05)),eb=poisson(r,.36*Math.exp(-d*.05));t.et=[ea,eb];ga+=ea;gb+=eb}
  t.ga=ga;t.gb=gb;
  if(ga!==gb)t.w=ga>gb?t.a:t.b;
- else{const pa=Math.max(.35,Math.min(.65,.5+(G.euBase(S,t.a)-G.euBase(S,t.b))*.006));const aw=r()<pa;let x=3+Math.floor(r()*3),y=x-1-Math.floor(r()*2);if(y<0)y=0;if(y>=x)y=x-1;
-  t.w=aw?t.a:t.b;t.pen=aw?[x,y]:[y,x]}
+ else{const d=(G.euBase(S,t.a)-G.euBase(S,t.b))*.003;const s=G.shootout(r,Math.max(.6,Math.min(.9,.76+d)),Math.max(.6,Math.min(.9,.76-d)));t.pk=s.pk;t.pen=s.pen;t.w=s.pen[0]>s.pen[1]?t.a:t.b}
  return true};
 // build next stage when previous finished
 G.euAdvance=function(S,k){const c=S.eu.comps[k];
@@ -1341,10 +1361,10 @@ G.euMigrate=function(S){const E=S.eu;if(!E.user)return G.euAuto(S);const c=E.com
  G.euAuto(S)};
 
 // fatigue from a continental match: away trips cost extra fitness on top of the match load
-G.euFatigue=function(S,fx,ids){const tr=(fx.h!==S.user&&!fx.neutral)?4:0;
+G.euFatigue=function(S,fx,ids){const tr=(fx.h!==S.user&&!fx.neutral)?4:0,load=5; // short rest before the league match: starters carry the load into it
  const t=S.teams.find(x=>x.id===S.user);
- if(tr)t.lineup.forEach(id=>{const p=S.players[id];if(p)p.fit=Math.max(30,p.fit-tr)});
- return{travel:tr,tired:t.lineup.filter(id=>S.players[id]&&S.players[id].fit<70).length}};
+ t.lineup.forEach(id=>{const p=S.players[id];if(p)p.fit=Math.max(30,p.fit-tr-load)});
+ return{travel:tr,load,tired:t.lineup.filter(id=>S.players[id]&&S.players[id].fit<70).length}};
 
 if(typeof module!=='undefined')module.exports=G;else root.G=G;
 })(typeof window!=='undefined'?window:globalThis);
@@ -1400,7 +1420,14 @@ function potRing(p){const r=G.scoutReport(S,p.id);if(!r)return`<span class="pot"
 function selB(k,opts,val){return`<select class="sel" data-tabsel="${k}">${opts.map(o=>`<option value="${o[0]}"${String(o[0])===String(val)?' selected':''}>${o[1]}</option>`).join('')}</select>`}
 const SC=(h,a)=>'<bdi dir="ltr">'+(AR()?a+' - '+h:h+' - '+a)+'</bdi>';
 function status(p){if(p.inj>0)return`<span class="tag t-bad">${T('inj')} ${p.inj}</span>`;if(p.susp>0)return`<span class="tag t-bad">${T('susp')} ${p.susp}</span>`;return''}
-function toast(m){const d=document.createElement('div');d.className='toast';d.textContent=m;document.body.appendChild(d);setTimeout(()=>d.remove(),2200)}
+function pkRow(sc,n){const m=n-sc;const miss=new Set();for(let j=0;j<m;j++){let q=n-1-2*j;if(q<0||miss.has(q)){q=0;while(miss.has(q))q++}miss.add(q)}let o='';for(let i=0;i<n;i++)o+=`<i class="${miss.has(i)?'x':''}"></i>`;return o}
+function pkReal(k,side){const mine=k.filter((_,i)=>i%2===side);const n=Math.max(5,mine.length);let o='';for(let i=0;i<n;i++)o+=i<mine.length?`<i class="${mine[i]?'':'x'}"></i>`:'<i class="n"></i>';return o}
+function tieFoot(t){if(!t||!(t.et||t.pen))return'';let h='';
+ if(t.et)h+=`<div class="ch"><span>${AR()?'وقت إضافي':'Extra time'}</span><b><bdi dir="ltr">${t.et[0]} - ${t.et[1]}</bdi></b></div>`;
+ if(t.pen){const n=Math.max(5,t.pen[0],t.pen[1]);h+=`<div class="ch"><span>${AR()?'ضربات الترجيح':'Penalties'}</span></div><div class="pk"><div dir="ltr">${t.pk?pkReal(t.pk,0):pkRow(t.pen[0],n)}<em>${t.pen[0]}</em></div><div dir="ltr">${t.pk?pkReal(t.pk,1):pkRow(t.pen[1],n)}<em>${t.pen[1]}</em></div></div>`}
+ return`<div class="tb">${h}</div>`}
+function tieLine(t){if(!t)return'';const s=[];if(t.et)s.push((AR()?'إضافي ':'ET ')+t.et[0]+'-'+t.et[1]);if(t.pen)s.push((AR()?'ترجيح ':'Pens ')+t.pen[0]+'-'+t.pen[1]);return s.join(' · ')}
+function toast(m,h){const d=document.createElement('div');d.className='toast';d.textContent=m;if(h){const x=document.createElement('div');x.innerHTML=h;d.appendChild(x);d.classList.add('tw')}document.body.appendChild(d);setTimeout(()=>d.remove(),h?4200:2200)}
 function save(manual){try{localStorage.setItem(SAVE,JSON.stringify(S,function(k,v){if(k==='fxTmp'&&this===S)return undefined;if(k==='players'&&this===S&&S.fxTmp)return Object.fromEntries(Object.entries(v).filter(e=>e[0][0]!=='Z'));return v}));if(manual)toast(T('saved'))}catch(e){toast('save failed: '+e.message)}}
 function load(){try{const s=localStorage.getItem(SAVE);if(s){S=JSON.parse(s);return true}}catch(e){}return false}
 function autosave(){if(S&&S.settings.autosave)save(false)}
@@ -1471,7 +1498,7 @@ function euN(id){return bd(tn(team(id)))}
 function euAfterMsg(c,fx,res){const k=AR()?G.EU_NAME[fx.k][0]:G.EU_NAME[fx.k][1];
  if(fx.stage==='md'){const T0=G.euTable(S,fx.k);const pos=T0.findIndex(x=>x.id===S.user)+1;return k+(AR()?': مركزك '+pos+' من 36':': you are '+pos+' of 36')}
  const tie=Object.values(c.ties).flat().find(t=>t.m.some(([si,mi])=>si===fx.si&&mi===fx.mi));
- if(tie&&tie.w){const ex=tie.et?(AR()?' (إضافي'+(tie.pen?' وترجيح':'')+')':' (extra time'+(tie.pen?' + pens':'')+')'):'';if(tie.w===S.user)return ex+k+(fx.stage==='f'?(AR()?': انت البطل!':': You won it!'):(AR()?': عديت للدور اللي بعده':': Through to the next round'));return k+(AR()?': خرجت':': Knocked out')}
+ if(tie&&tie.w){if(tie.w===S.user)return k+(fx.stage==='f'?(AR()?': انت البطل!':': You won it!'):(AR()?': عديت للدور اللي بعده':': Through to the next round'));return k+(AR()?': خرجت':': Knocked out')}
  return k+(AR()?': استنى ماتش الإياب':': Second leg next')}
 function euroV(){
  const E=G.eu(S);const my=E.user;const k=ui.tab.eucomp||my||'ucl';const c=E.comps[k];const view=ui.tab.euview||'table';
@@ -1506,7 +1533,7 @@ function euBracket(c){
  const cell=(id,t,side)=>{if(!id)return`<div class="br"><span class="mut">؟</span></div>`;const done=t&&t.w;const win=done&&t.w===id;const lose=done&&t.w!==id;
   const g=t&&t.ga!=null?(side==='a'?t.ga:t.gb):'';return`<div class="br ${win?'w':''} ${lose?'l':''} ${id===S.user?'me':''}"><span>${euN(id)}</span><b>${g===''?'':'<bdi dir="ltr">'+g+'</bdi>'}</b></div>`};
  const cols=ST.map(([st,lab,n])=>{const ties=c.ties[st]||Array.from({length:n},()=>null);
-  return`<div class="bcol" data-stage="${st}"><div class="bh">${lab}</div><div class="bbody">${ties.map(t=>`<div class="bt ${t&&(t.a===S.user||t.b===S.user)?'mine':''}">${cell(t&&t.a,t,'a')}${cell(t&&t.b,t,'b')}${t&&(t.pen||t.et)?`<i class="bp"><bdi dir="ltr">${t.et?(AR()?'إضافي ':'ET ')+(AR()?t.et[1]+'-'+t.et[0]:t.et[0]+'-'+t.et[1])+(t.pen?' · ':''):''}${t.pen?t.pen[0]+' - '+t.pen[1]:''}</bdi></i>`:''}</div>`).join('')}</div></div>`}).join('');
+  return`<div class="bcol" data-stage="${st}"><div class="bh">${lab}</div><div class="bbody">${ties.map(t=>`<div class="bt ${t&&(t.a===S.user||t.b===S.user)?'mine':''}">${cell(t&&t.a,t,'a')}${cell(t&&t.b,t,'b')}${tieFoot(t)}</div>`).join('')}</div></div>`}).join('');
  const champ=`<div class="bcol bchamp"><div class="bh">${AR()?'البطل':'Champion'}</div><div class="bbody"><div class="bt ${c.champ===S.user?'mine':''}">${cell(c.champ||null,null)}</div></div></div>`;
  return`<div class="bracket" id="euBracket">${cols}${champ}</div><div class="hint">${AR()?'الأرقام مجموع الذهاب والإياب. الفريق الأعلى ترتيبا بيستضيف الإياب.':'Numbers are aggregate scores. The higher seed hosts the second leg.'}</div>`}
 function cupV(){
@@ -1519,7 +1546,7 @@ function cupV(){
  const out=c.stages.some(s=>s.ties.some(t=>t.done&&(t.h===S.user||t.a===S.user)&&t.w!==S.user));
  let status=c.champ?(c.champ===S.user?(AR()?'انت بطل الكأس':'You are the champions'):(AR()?'بطل الكأس: ':'Champions: ')+bd(tn(team(c.champ)))):out?(AR()?'خرجت من الكأس':'You are out of the cup'):(AR()?'لسه في الكأس':'Still in the cup');
  const nx=!c.champ&&c.stage<5?`<div class="kv"><span>${AR()?'الدور الجاي':'Next round'}</span><b>${nmS(c.stage)} · <bdi>${G.fmtDay(G.cupDate(S,c.stage),AR(),true)}</bdi></b></div>`:'';
- const row=t=>{const me=t.h===S.user||t.a===S.user;return`<div class="kv cupt ${me?'me':''}" style="color:var(--txt);font-size:13px;padding:8px 6px;border-top:1px solid rgba(255,255,255,.06)"><span style="flex:1">${bd(tn(team(t.h)))}</span><b>${t.auto?(AR()?'عدّى':'Through'):t.done?SC(t.hg,t.ag)+(t.et||t.pen?`<div class="hint" style="margin:0"><bdi dir="ltr">${t.et?(AR()?'إضافي ':'ET ')+(AR()?t.et[1]+' - '+t.et[0]:t.et[0]+' - '+t.et[1]):''}${t.pen?' ('+(AR()?t.pen[1]+' - '+t.pen[0]:t.pen[0]+' - '+t.pen[1])+')':''}</bdi></div>`:''):'vs'}</b><span style="flex:1;text-align:end">${bd(tn(team(t.a)))}</span></div>`};
+ const row=t=>{const me=t.h===S.user||t.a===S.user;return`<div><div class="kv cupt ${me?'me':''}" style="color:var(--txt);font-size:13px;padding:8px 6px;border-top:1px solid rgba(255,255,255,.06)"><span style="flex:1">${bd(tn(team(t.h)))}</span><b>${t.auto?(AR()?'عدّى':'Through'):t.done?SC(t.hg,t.ag):'vs'}</b><span style="flex:1;text-align:end">${bd(tn(team(t.a)))}</span></div>${tieFoot(t)}</div>`};
  const byes=sel===0&&c.byes.length?`<div class="hint" style="margin-top:8px">${AR()?'معفيين من الدور التمهيدي: ':'Straight to the round of 16: '}${c.byes.map(id=>bd(tn(team(id)))).join('، ')}</div>`:'';
  return`<div class="pg"><div class="card" id="cupHead"><h4>${AR()?'الكأس المحلي':'Local cup'}<span>${S.season}/${S.season+1}</span></h4><div class="kv"><span>${AR()?'حالتك':'Your status'}</span><b id="cupStatus">${status}</b></div>${nx}<div class="hint">${AR()?'خروج المغلوب من مباراة واحدة. لو انتهت بالتعادل بتتحسم بركلات الترجيح. بتتلعب وسط الأسبوع قبل جولات الدوري. الفايز بياخد مكافأة في النقدية.':'Single-leg knockout. Draws go to penalties. Played midweek before league rounds. Winners earn prize money into cash.'}</div></div>
  <div class="chips"><button class="chip ${view==='tree'?'on':''}" data-act="tab" data-k="cupview" data-v="tree">${AR()?'شجرة':'Bracket'}</button><button class="chip ${view==='list'?'on':''}" data-act="tab" data-k="cupview" data-v="list">${AR()?'قايمة':'List'}</button></div>
@@ -1528,7 +1555,7 @@ function bracketV(c){
  const NT=[4,8,4,2,1];const nmS=i=>AR()?G.CUP.name[i]:G.CUP.nameEn[i];
  const cell=(id,t,sd)=>{if(!id)return`<div class="br"><span class="mut">؟</span></div>`;const win=t&&t.done&&t.w===id;const sc=t&&t.done&&!t.auto?(sd==='h'?t.hg:t.ag):'';const lose=t&&t.done&&t.w&&t.w!==id;return`<div class="br ${win?'w':''} ${lose?'l':''} ${id===S.user?'me':''}"><span>${bd(tn(team(id)))}</span><b>${sc}</b></div>`};
  const col=i=>{const ties=c.stages[i]?c.stages[i].ties:Array.from({length:NT[i]},()=>null);
-  return`<div class="bcol" data-stage="${i}"><div class="bh">${nmS(i)}</div><div class="bbody">${ties.map(t=>`<div class="bt ${t&&(t.h===S.user||t.a===S.user)?'mine':''}">${cell(t&&t.h,t,'h')}${cell(t&&t.a,t,'a')}${t&&(t.pen||t.et)?`<i class="bp"><bdi dir="ltr">${t.et?(AR()?'إضافي ':'ET ')+(AR()?t.et[1]+'-'+t.et[0]:t.et[0]+'-'+t.et[1])+(t.pen?' · ':''):''}${t.pen?t.pen[0]+' - '+t.pen[1]:''}</bdi></i>`:''}</div>`).join('')}</div></div>`};
+  return`<div class="bcol" data-stage="${i}"><div class="bh">${nmS(i)}</div><div class="bbody">${ties.map(t=>`<div class="bt ${t&&(t.h===S.user||t.a===S.user)?'mine':''}">${cell(t&&t.h,t,'h')}${cell(t&&t.a,t,'a')}${tieFoot(t)}</div>`).join('')}</div></div>`};
  const trophy=`<div class="bcol bchamp"><div class="bh">${AR()?'البطل':'Champion'}</div><div class="bbody"><div class="bt ${c.champ===S.user?'mine':''}">${cell(c.champ||null,null)}</div></div></div>`;
  return`<div class="bracket" id="cupBracket">${[0,1,2,3,4].map(col).join('')}${trophy}</div>`}
 function homeGrid(){const t=ut();const wages=t.pl.reduce((s,id)=>s+P(id).w,0);const f=G.fac(S);const fa=Object.values(f).reduce((x,y)=>x+y,0)/Object.keys(f).length;const fans=Math.round(G.fans(S));const w=winTxt();
@@ -1542,7 +1569,7 @@ function homeV(){
  if(fx){const home=fx.h===S.user;const opp=team(home?fx.a:fx.h);
   const eul=fx.euro?(AR()?G.EU_NAME[fx.k][0]:G.EU_NAME[fx.k][1])+' · '+euStageName(fx.stage,fx.leg,fx.n):'';
   nx=`<div class="card"><h4>${fx.euro?eul:fx.cup?(AR()?'الكأس: ':'Cup: ')+(AR()?G.CUP.name[fx.stage]:G.CUP.nameEn[fx.stage]):T('next')}<span>${fx.euro?dow(fx.date)+' <bdi>'+G.fmtDay(fx.date,AR(),true)+'</bdi>':fx.cup?'<bdi>'+G.fmtDay(G.cupDate(S,fx.stage),AR(),true)+'</bdi>':T('round')+' '+(S.round+1)}</span></h4><div class="score"><div class="t">${bd(tn(home?t:opp))}</div><div class="g">VS</div><div class="t" style="text-align:end">${bd(tn(home?opp:t))}</div></div>
-  ${fx.euro?`<div class="hint" style="margin:0 0 6px">${(()=>{const tr=t.lineup.filter(id=>P(id).fit<75).length;return (AR()?'بعده الدوري بـ4 أيام. ':'League match 4 days later. ')+(tr?(AR()?tr+' لاعيب تحت 75% لياقة، فكر في التدوير':tr+' starters under 75% fitness, consider rotating'):(AR()?'اللياقة كويسة':'Fitness is fine'))})()}</div>`:''}<div class="kv"><span>${home?T('home_'):T('away_')}</span><span>OVR ${G.teamOvr(S,t)} vs ${opp.fx?(Math.round(opp.base*10)/10):G.teamOvr(S,opp)}</span></div><div class="sp"></div><button class="btn p w" data-act="play" id="playBtn">${T('play')}</button></div>`}
+  ${fx.euro?`<div class="hint" style="margin:0 0 6px">${(()=>{const tr=t.lineup.filter(id=>P(id).fit<75).length;return (AR()?'بعده الدوري بـ4 أيام والماتش بيخصم 5 لياقة من الأساسيين. ':'League 4 days later; the match costs starters 5 fitness. ')+(tr?(AR()?tr+' لاعيب تحت 75% لياقة، فكر في التدوير':tr+' starters under 75% fitness, consider rotating'):(AR()?'اللياقة كويسة':'Fitness is fine'))})()}</div>`:''}<div class="kv"><span>${home?T('home_'):T('away_')}</span><span>OVR ${G.teamOvr(S,t)} vs ${opp.fx?(Math.round(opp.base*10)/10):G.teamOvr(S,opp)}</span></div><div class="sp"></div><button class="btn p w" data-act="play" id="playBtn">${T('play')}</button></div>`}
  else nx=`<div class="card"><button class="btn p w" data-act="go" data-s="season">${T('endseason')}</button></div>`;
  const st=G.standings(S);const pos=st.findIndex(x=>x.id===S.user)+1;
  const a0=Math.max(0,Math.min(pos-3,st.length-6));
@@ -1688,6 +1715,7 @@ function loaninV(){
 function setV(){
  return`<div class="pg"><div class="card"><h4>${T('lang')}</h4><div class="seg"><button data-act="lang" data-v="ar" class="${L()==='ar'?'on':''}">العربية</button><button data-act="lang" data-v="en" class="${L()==='en'?'on':''}">English</button></div></div>
  <div class="card"><h4>${T('autosave')}</h4><div class="seg"><button data-act="auto_s" data-v="1" class="${S.settings.autosave?'on':''}">ON</button><button data-act="auto_s" data-v="0" class="${!S.settings.autosave?'on':''}">OFF</button></div></div>
+ <div class="card"><h4>${AR()?'تجربة سريعة (من غير ما تغير الحفظ)':'Quick demo (does not touch your save)'}</h4><div class="hint">${AR()?'بتعرض رسالة ما بعد الماتش بوقت إضافي وركلات ترجيح وتعب السفر، عشان تشوفها على موبايلك فورًا.':'Shows the after-match message with extra time, penalties and travel fatigue.'}</div><button class="btn w" data-act="demotie">${AR()?'اعرض رسالة الإضافي والترجيح':'Show extra time + penalties'}</button></div>
  <button class="btn p w" data-act="save">${T('save')}</button><div class="sp"></div><button class="btn d w" data-act="resetgame">${T('reset')}</button></div>`}
 // ---------- transfers ----------
 function trV(){
@@ -1847,10 +1875,10 @@ function finishMatch(){
  if(tm.committed)return;tm.committed=true;stopTimer();
  const res=M.commit();let cupMsg='';
  if(M.fx.euro){const fx=M.fx;G.euApply(S,fx.k,fx.si,fx.mi,res.hg,res.ag);G.fxDrop(S);const fat=G.euFatigue(S,fx,Object.keys(res.rat));G.euFinishUser(S);
-  const c=S.eu.comps[fx.k];const msg=euAfterMsg(c,fx,res)+(fat.travel?(AR()?' · سفر -'+fat.travel+' لياقة':' · travel -'+fat.travel+' fitness'):'')+(fat.tired?(AR()?' · '+fat.tired+' لاعيب تعبانين':' · '+fat.tired+' tired starters'):'');autosave();ui.sheet=null;M=null;go('home');toast(msg);return}
+  const c=S.eu.comps[fx.k];const msg=euAfterMsg(c,fx,res)+(fat.travel?(AR()?' · سفر -'+fat.travel+' لياقة':' · travel -'+fat.travel+' fitness'):'')+(AR()?' · حمل ماتش -'+fat.load:' · match load -'+fat.load)+(fat.tired?(AR()?' · '+fat.tired+' لاعيب تعبانين':' · '+fat.tired+' tired starters'):'');const tie=fx.stage!=='md'?Object.values(c.ties).flat().find(t=>t.m.some(([si,mi])=>si===fx.si&&mi===fx.mi)):null;const agg=tie&&tie.w&&tie.ga!=null?`<div class="ch"><span>${AR()?'مجموع الماتشين':'Aggregate'}</span><b><bdi dir="ltr">${tie.ga} - ${tie.gb}</bdi></b></div>`:'';autosave();ui.sheet=null;M=null;go('home');toast(msg,tie&&tie.w?'<div class="tb">'+agg+'</div>'+tieFoot(tie):'');return}
  if(M.fx.cup){const tie=M.fx;const w=G.cupSettle(S,tie,res.hg,res.ag);const stg=tie.stage;G.cupFinishStage(S);const won=w===S.user;
-  cupMsg=(AR()?'الكأس: ':'Cup: ')+(tie.et&&!tie.pen?(AR()?'تعادل ووقت إضافي '+tie.et[0]+' - '+tie.et[1]+'. ':'Draw, extra time '+tie.et[0]+' - '+tie.et[1]+'. '):tie.pen?(AR()?'تعادل ووقت إضافي وركلات الترجيح '+tie.pen[0]+' - '+tie.pen[1]+'. ':'Draw, penalties '+tie.pen[0]+' - '+tie.pen[1]+'. '):'')+(won?(stg===4?(AR()?'انت بطل الكأس!':'You won the cup!'):(AR()?'عديت للدور اللي بعده':'Through to the next round')):(AR()?'خرجت من الكأس':'Knocked out of the cup'));
-  autosave();ui.sheet=null;M=null;go('home');if(cupMsg)toast(cupMsg);return}
+  cupMsg=(AR()?'الكأس: ':'Cup: ')+(won?(stg===4?(AR()?'انت بطل الكأس!':'You won the cup!'):(AR()?'عديت للدور اللي بعده':'Through to the next round')):(AR()?'خرجت من الكأس':'Knocked out of the cup'));
+  autosave();ui.sheet=null;M=null;go('home');if(cupMsg)toast(cupMsg,tie.et||tie.pen?`<div class="tb"><div class="ch"><span>${AR()?'نتيجة الماتش':'Match'}</span><b><bdi dir="ltr">${res.hg} - ${res.ag}</bdi></b></div></div>`+tieFoot(tie):'');return}
  G.applyResult(S,M.fx,res);G.simRound(S,true);G.endRound(S);
  autosave();ui.sheet=null;M=null;
  if(G.seasonOver(S))go('season');else go('home')}
@@ -1942,6 +1970,7 @@ document.addEventListener('click',e=>{
   case'lang':{if(S)S.settings.lang=d.v;localStorage.setItem('mgr_lang',d.v);render();autosave();break}
   case'newgame':{S=G.newGame(Date.now()%100000+1,+d.i,getPack());S.settings.lang=localStorage.getItem('mgr_lang')||'ar';S.shortlist=[];save(false);go('home');break}
   case'auto_s':S.settings.autosave=d.v==='1';save(false);render();break;
+  case'demotie':{const so=G.shootout(Math.random,.76,.76);const t={et:[0,0],pen:so.pen,pk:so.pk};toast((AR()?'دوري الأبطال: عديت للدور اللي بعده':'Champions League: through')+(AR()?' · سفر -4 لياقة · حمل ماتش -5 · 3 لاعيبة تعبانين':' · travel -4 · match load -5 · 3 tired starters'),'<div class="tb"><div class="ch"><span>'+(AR()?'مجموع الماتشين':'Aggregate')+'</span><b><bdi dir="ltr">2 - 2</bdi></b></div></div>'+tieFoot(t));break}
   case'resetgame':if(confirm(AR()?'متأكد؟':'Sure?')){localStorage.removeItem(SAVE);S=null;render()}break;
   case'tab':ui.tab[d.k]=d.v;if(d.k==='table')ui.p.round=undefined;render();break;
   case'rnd':{const r=(ui.p.round!=null?ui.p.round:Math.min(S.round,S.fixtures.length-1))+ +d.d;ui.p.round=Math.max(0,Math.min(S.fixtures.length-1,r));render();break}
