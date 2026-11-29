@@ -82,6 +82,7 @@ input,select{font-family:inherit;background:var(--card2);border:1px solid var(--
 
 .slot.drag{pointer-events:none}.slot.tg .c,.chip.tg{outline:3px solid var(--gold);box-shadow:0 0 0 4px rgba(255,200,60,.35)}.chip.bn{touch-action:none;user-select:none;-webkit-touch-callout:none;position:relative}.chip.bn.drag{opacity:.4}.chip.bn.bad{border-color:var(--red)}.chip .dot2{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--red);margin-inline-start:4px}
 .cr.cur{background:rgba(255,200,60,.12);border-radius:8px;padding:2px 4px}.kv.cr{gap:6px}
+.nhist{margin:6px 0;border-top:1px solid var(--line)}.nh{font-size:12px}
 </style></head><body><div id="root"></div><script>/* Football manager engine (pure logic, no DOM). Original code. */
 (function(root){
 'use strict';
@@ -683,6 +684,25 @@ G.rivals=function(S,p,r){
  const cand=S.teams.filter(t=>t.id!==S.user&&t.id!==p.team&&t.fin.tr*1.0>=ask*.7).sort(()=>r()-.5);
  for(let i=0;i<n&&i<cand.length;i++){const dr=r()<G.rivalDrop(S);const b=Math.round(ask*(.92+r()*.2)*G.rivalK(S)*100)/100;if(!dr)out.push({team:cand[i].id,bid:b})}
  return out};
+// ---- negotiation: up to 3 offers, club counters each time ----
+G.negoHash=function(S,p){let h=[...String(p.id)].reduce((a,c)=>Math.imul(a^c.charCodeAt(0),16777619)>>>0,2166136261);h=Math.imul(h^(S.season*31+S.round*7+5),2654435761)>>>0;h^=h>>>13;h=Math.imul(h,2246822519)>>>0;h^=h>>>16;return(h>>>0)/4294967296};
+G.negoStart=function(S,p){const ask=G.askingPrice(S,p);const floor=Math.round(ask*(.86+G.negoHash(S,p)*.1)*100)/100;const D=Math.round(Math.max(floor*1.05,ask*1.12)*100)/100;return{D,floor,round:1,max:3,hist:[],final:false}};
+G.negoDemand=function(n,rivalTop){return rivalTop>0&&rivalTop+.1>n.D?Math.round((rivalTop+.1)*100)/100:n.D};
+G.negoOffer=function(S,n,x,rivalTop){
+ if(n.final||n.round>n.max)return{res:'closed'};
+ const dem=G.negoDemand(n,rivalTop);const rnd=n.round;
+ if(x>=dem){n.hist.push({you:x,res:'accept',round:rnd});n.done=true;return{res:'accept',price:x}}
+ let nd,res;
+ if(x<dem*.7){res='insult';nd=Math.max(n.floor,Math.round(dem*.98*100)/100)}
+ else if(x<n.floor){res='counter';nd=Math.max(n.floor,Math.round((dem-(dem-n.floor)*(rnd>=3?.2:.4))*100)/100)}
+ else{res='counter';const k=rnd>=3?.3:.5;nd=Math.max(n.floor,Math.round((x+(dem-x)*k)*100)/100)}
+ nd=Math.min(nd,dem);
+ // a rival bid never lowers the demand
+ n.D=Math.max(nd,rivalTop>0?G.negoDemand(n,rivalTop):0);n.D=Math.min(n.D,Math.max(nd,dem));
+ n.hist.push({you:x,club:n.D,res,round:rnd});
+ if(rnd>=n.max)n.final=true;else n.round++;
+ return{res,counter:n.D,final:n.final}};
+G.negoAccept=function(S,n,rivalTop){const price=G.negoDemand(n,rivalTop);n.done=true;n.hist.push({you:null,club:price,res:'take',round:n.round});return{res:'accept',price}};
 G.bidResponse=function(S,p,fee){
  const ask=G.askingPrice(S,p);
  if(fee>=ask)return{res:'accept',ask};
@@ -1183,10 +1203,7 @@ function bidV(){
  if(b.step==='bid'){
   const rivals=b.rivals.map(r=>`<div class="kv"><span>${bd(tn(team(r.team)))}</span><b>${money(r.bid)}</b></div>`).join('');
   return`<div class="pg">${head}
-  ${p.team?`<div class="card"><h4>${AR()?'عرض':'Offer'}<span>${AR()?'جولة':'Round'} ${b.round}/3</span></h4><div class="stepper"><button class="btn" data-act="fee" data-d="-0.5">-</button><div class="v" id="feeV">${money(b.fee)}</div><button class="btn" data-act="fee" data-d="0.5">+</button></div><div class="stepper" style="margin-top:6px"><button class="btn s" data-act="fee" data-d="-5">-5</button><button class="btn s" data-act="fee" data-d="-0.1">-0.1</button><button class="btn s" data-act="fee" data-d="0.1">+0.1</button><button class="btn s" data-act="fee" data-d="5">+5</button></div>
-  <div class="kv"><span>${T('budget')}</span><b>${money(t.fin.tr)}</b></div>${msg}
-  ${rivals?`<h4 style="margin-top:10px">${AR()?'أندية منافسة':'Rival bids'}</h4>${rivals}`:''}
-  <div class="sp"></div><button class="btn p w" data-act="submitbid" id="submitBid">${T('bid')}</button></div>`:`<div class="card"><div class="hint">${AR()?'لاعب حر: مفيش مقابل، بس عقد.':'Free agent: no fee, contract only.'}</div><div class="sp"></div><button class="btn p w" data-act="tocontract">${T('cont')}</button></div>`}
+  ${p.team?negoCard(b,p,t):`<div class="card"><div class="hint">${AR()?'لاعب حر: مفيش مقابل، بس عقد.':'Free agent: no fee, contract only.'}</div><div class="sp"></div><button class="btn p w" data-act="tocontract">${T('cont')}</button></div>`}
   <button class="btn w" data-act="go" data-s="player" data-id="${p.id}" style="margin-top:6px">←</button></div>`}
  if(b.step==='contract'){
   const o=b.offer;const d=G.wageDemand(S,p,o.role);const roles=['key','important','rotation','backup'];
@@ -1328,27 +1345,40 @@ function finishMatch(){
  if(G.seasonOver(S))go('season');else go('home')}
 // ---------- bids ----------
 function startBid(pid){
- const p=P(pid);const b={pid,step:'bid',round:1,fee:p.team?Math.round(p.v*10)/10:0,rivals:[],msg:'',base:[]};
+ const p=P(pid);const b={pid,step:'bid',round:1,fee:0,rivals:[],msg:'',base:[]};if(p.team){b.nego=G.negoStart(S,p);b.fee=Math.round(b.nego.D*.8*10)/10}
  if(p.team){b.rivals=G.rivals(S,p,G.rng((Date.now()%100000)+1));b.base=b.rivals.map(x=>x.bid)}
  ui.screen='bid';ui.p={b};render()}
 function initOffer(b){const p=P(b.pid);const d=G.wageDemand(S,p,'important');b.offer={wage:d.wage,years:d.years,role:'important'}}
+function rivalTop(b){const n=b.nego;if(!b.base.length)return 0;return Math.max(...b.base.map(x=>Math.round(x*Math.pow(1.06,n.round-1)*100)/100))}
+function dealDone(b,price){b.fee=price;b.step='contract';b.msg='';initOffer(b);render()}
 function submitBid(){
- const b=ui.p.b;const p=P(b.pid);const t=ut();
+ const b=ui.p.b;const p=P(b.pid);const t=ut();const n=b.nego;
  if(!G.windowOpen(S)){b.msg=AR()?'فترة الانتقالات مقفولة':'Transfer window is closed';return render()}
  if(b.fee>t.fin.tr){b.msg=AR()?'العرض أكبر من ميزانيتك':'Offer is above your budget';return render()}
- const resp=G.bidResponse(S,p,b.fee);
- b.rivals.forEach((r,i)=>{r.bid=Math.round(b.base[i]*Math.pow(1.06,b.round-1)*100)/100});
- const top=b.rivals.reduce((m,r)=>Math.max(m,r.bid),0);const from=tn(team(p.team));
- if(resp.res==='accept'){
-  if(b.fee>top){b.step='contract';b.msg='';initOffer(b);return render()}
-  const w=b.rivals.find(r=>r.bid>=b.fee);
-  if(b.round>=3){b.step='lost';b.msg=tn(team(w.team))+(AR()?' كسب اللاعب بعرض أعلى':' won the race with a higher bid');return render()}
-  b.msg=(AR()?'النادي موافق على عرضك لكن ':'Club agrees but ')+tn(team(w.team))+(AR()?' عرض أكتر. ارفع عرضك.':' bid more. Raise your offer.');b.round++;return render()}
- if(resp.res==='counter'){
-  if(b.round>=3){b.step='lost';b.msg=AR()?'المفاوضات اتقفلت':'Talks ended';return render()}
-  b.msg=AR()?`${from} طلب ${money(resp.counter)}.`:`${from} wants ${money(resp.counter)}.`;b.fee=resp.counter;b.round++;return render()}
- if(b.round>=3){b.step='lost';b.msg=AR()?'المفاوضات اتقفلت بعد رفض العرض':'Talks ended';return render()}
- b.msg=AR()?`${from} رفض العرض. العرض قليل جدا.`:`${from} rejected. Offer too low.`;b.round++;render()}
+ const rv=rivalTop(b);const r=G.negoOffer(S,n,b.fee,rv);const from=tn(team(p.team));
+ if(r.res==='accept')return dealDone(b,r.price);
+ if(r.res==='insult')b.msg=AR()?`${from} اعتبر العرض مهين وما نزلش غير شوية. طلبهم دلوقتي ${money(r.counter)}.`:`${from} found the offer insulting and barely moved. They now want ${money(r.counter)}.`;
+ else b.msg=AR()?`${from} رد بعرض مضاد: ${money(r.counter)}.`:`${from} counter with ${money(r.counter)}.`;
+ if(rv>0&&r.counter<=rv+.1)b.msg+=AR()?' فيه نادي تاني بيعرض أكتر.':' Another club is bidding higher.';
+ if(r.final)b.msg+=AR()?' ده ردهم الأخير: اقبل أو انسحب.':' This is their final answer: accept or walk away.';
+ else b.fee=Math.max(0.1,Math.round(Math.min(b.fee*1.05,r.counter)*10)/10);
+ render()}
+function negoCard(b,p,t){const n=b.nego;const rv=rivalTop(b);const dem=G.negoDemand(n,rv);
+ const hist=n.hist.map(h=>`<div class="kv nh"><span>${AR()?'جولة':'Round'} ${h.round}</span><span>${h.you!=null?(AR()?'عرضك ':'You ')+money(h.you):''}</span><b>${h.res==='accept'?(AR()?'اتقبل':'accepted'):(AR()?'رد ':'reply ')+money(h.club)}</b></div>`).join('');
+ const rl=b.rivals.map((r,i)=>`<div class="kv"><span>${bd(tn(team(r.team)))}</span><b>${money(Math.round(b.base[i]*Math.pow(1.06,n.round-1)*100)/100)}</b></div>`).join('');
+ const left=n.max-(n.final?n.max:n.round-1);
+ return`<div class="card" id="nego"><h4>${AR()?'التفاوض مع ':'Talks with '}${bd(tn(team(p.team)))}<span>${n.final?(AR()?'الرد الأخير':'Final'):(AR()?'جولة ':'Round ')+n.round+'/'+n.max}</span></h4>
+ <div class="kv" style="font-size:14px;color:var(--txt)"><span>${AR()?'طلب النادي':'Club wants'}</span><b id="demand">${money(dem)}</b></div>
+ ${hist?`<div class="nhist">${hist}</div>`:''}
+ ${b.msg?`<div class="card" id="bmsg" style="margin:8px 0 0;background:var(--card2)">${b.msg}</div>`:''}
+ ${n.final?'':`<div class="stepper" style="margin-top:10px"><button class="btn" data-act="fee" data-d="-0.5">-</button><div class="v" id="feeV">${money(b.fee)}</div><button class="btn" data-act="fee" data-d="0.5">+</button></div><div class="stepper" style="margin-top:6px"><button class="btn s" data-act="fee" data-d="-5">-5</button><button class="btn s" data-act="fee" data-d="-0.1">-0.1</button><button class="btn s" data-act="fee" data-d="0.1">+0.1</button><button class="btn s" data-act="fee" data-d="5">+5</button></div>
+ <button class="btn p w" style="margin-top:8px" data-act="submitbid" id="submitBid">${AR()?'ابعت العرض':'Send offer'}</button>`}
+ <button class="btn w" style="margin-top:8px" data-act="negoaccept" id="negoAccept" ${dem>t.fin.tr?'disabled':''}>${AR()?'اقبل طلبهم ':'Accept their price '}${money(dem)}</button>
+ <button class="btn w" style="margin-top:6px" data-act="negowalk" id="negoWalk">${AR()?'انسحب':'Walk away'}</button>
+ <div class="kv"><span>${T('budget')}</span><b>${money(t.fin.tr)}</b></div>
+ ${rl?`<h4 style="margin-top:10px">${AR()?'أندية منافسة':'Rival bids'}</h4>${rl}`:''}
+ <div class="hint">${AR()?'عندك 3 عروض. النادي بيرد بعرض مضاد بعد كل عرض، وبعد التالت بيكون رده الأخير.':'You have 3 offers. The club counters each time; after the third its answer is final.'}</div></div>`}
+
 function signIt(){
  const b=ui.p.b;const p=P(b.pid);const o=b.offer;const r=G.wageResponse(S,p,o);
  if(r.res==='accept'){
@@ -1442,6 +1472,8 @@ document.addEventListener('click',e=>{
   case'mgrup':G.mgrUpgrade(S,d.k||'neg');autosave();render();break;
   case'fee':{const b=ui.p.b;b.fee=Math.max(0.1,Math.round((b.fee+ +d.d)*10)/10);render();break}
   case'submitbid':submitBid();break;
+  case'negoaccept':{const b=ui.p.b;if(!G.windowOpen(S)){b.msg=AR()?'فترة الانتقالات مقفولة':'Transfer window is closed';render();break}const r=G.negoAccept(S,b.nego,rivalTop(b));if(r.price>ut().fin.tr){b.msg=AR()?'الطلب أكبر من ميزانيتك':'Above your budget';render();break}dealDone(b,r.price);break}
+  case'negowalk':{const b=ui.p.b;b.step='lost';b.msg=AR()?'انسحبت من المفاوضات':'You walked away';render();break}
   case'tocontract':{const b=ui.p.b;b.step='contract';b.msg='';initOffer(b);render();break}
   case'wg':{const o=ui.p.b.offer;o.wage=Math.max(0.05,Math.round((o.wage+ +d.d)*1000)/1000);render();break}
   case'yr':{const o=ui.p.b.offer;o.years=Math.max(1,Math.min(5,o.years+ +d.d));render();break}
