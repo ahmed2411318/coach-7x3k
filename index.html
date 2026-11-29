@@ -623,10 +623,13 @@ G.storyChoose=function(S,id,i){
  return{ok:true}};
 G.endRound=function(S){
  // weekly: recovery, injuries tick, suspensions tick, finance
+ const mr=G.rng((S.seed+S.season*977+S.round*13)>>>0);
  Object.values(S.players).forEach(p=>{
   if(!p.team)return;
   p.fit=Math.min(100,p.fit+ (p.fit<60?30:24)); 
   if(p.inj>0)p.inj--;
+
+  if(p.team===S.user&&p.inj>0&&mr()<.12*(G.fac(S).med-1))p.inj--;
  });
  // suspensions: tick only for those who didn't play? simple: every round -1 if >0 and player's team played
  S.teams.forEach(t=>{t.pl.forEach(id=>{const p=S.players[id];if(p.susp>0&&p.suspR!==S.round)p.susp--;});});
@@ -635,7 +638,8 @@ G.endRound=function(S){
   const gate=fx?(2.0+t.base*0.03)/38*10:0; // rough home gate in M
   const tv=(t.fin.wage*0.9)/38;
   const fk=t.id===S.user?1+.03*(G.mgr(S).fin-1):1;
-  const before=t.fin.cash;t.fin.cash=Math.round((t.fin.cash+(gate*.1+tv)*fk-wages)*1000)/1000;if(t.id===S.user&&t.fin.cash>before)G.xp(S,'fin',1)});
+  if(t.id===S.user)G.loans(S).forEach(p=>{t.fin.cash=Math.round((t.fin.cash-p.w*(1-p.loan.pct)/38)*1000)/1000});
+ const before=t.fin.cash;t.fin.cash=Math.round((t.fin.cash+(gate*.1*(t.id===S.user?G.facGate(S):1)+tv)*fk-wages+(t.id===S.user?G.facWeekly(S,!!fx):0))*1000)/1000;if(t.id===S.user&&t.fin.cash>before)G.xp(S,'fin',1)});
  G.famTick(S);G.storyMaybe(S,G.rng((S.seed+S.season*131+S.round*7)>>>0));S.round++;
 };
 G.seasonOver=function(S){return S.round>=S.fixtures.length};
@@ -734,7 +738,8 @@ G.endSeason=function(S){
  Object.values(S.players).forEach(p=>{
   p.age++;
   let d=0;if(p.age<=21)d=r()*5-.5;else if(p.age<=25)d=r()*3-.5;else if(p.age<=29)d=r()*2.4-1.2;else if(p.age<=32)d=r()*2.5-2;else d=r()*3-3.2;
-  if(p.team===S.user){const mg=G.mgr(S);if(p.age<=29)d+=.2*(mg.train-1)+(p.pot>=80?.1*(mg.train-1):0);if(p.age<=21)d+=.3*(mg.youth-1);if(p.age>=30&&d<0)d*=1-.12*(mg.vet-1)}
+  if(p.team===S.user){{const f=G.fac(S);if(p.age<=29)d+=.15*(f.train-1);if(p.age<=21)d+=.2*(f.acad-1)}const mg=G.mgr(S);if(p.age<=29)d+=.2*(mg.train-1)+(p.pot>=80?.1*(mg.train-1):0);if(p.age<=21)d+=.3*(mg.youth-1);if(p.age>=30&&d<0)d*=1-.12*(mg.vet-1)}
+  if(p.loan&&p.loan.from===S.user&&p.mins>=900)d+=.6;
   d=Math.round(d);const nv=clamp(p.ovr+d,38,p.pot>p.ovr?Math.max(p.pot,p.ovr):p.ovr+1);
   const k=nv-p.ovr;if(p.team===S.user){if(k>0){G.xp(S,'train',3*k);if(p.age<=21)G.xp(S,'youth',3*k)}if(p.age>=30&&k>=0)G.xp(S,'vet',2)}p.ovr=nv;if(p.pos==='GK'&&p.gk)p.gk=clamp(p.gk+k,30,96);
   ['shoot','pass','def','pace','phys'].forEach(a=>{p[a]=clamp(p[a]+k+(r()<.5?0:(r()<.5?1:-1)),20,97)});
@@ -742,6 +747,7 @@ G.endSeason=function(S){
   p.ct=Math.max(0,p.ct-1);p.apps=0;p.goals=0;p.ast=0;p.mins=0;p.rat=[];p.yel=0;p.inj=0;p.susp=0;p.fit=100;
   p.v=G.valueOf(p);
  });
+ G.loanReturn(S);
  // contracts: AI renew, user expiring become free agents
  S.teams.forEach(t=>{t.pl.slice().forEach(id=>{const p=S.players[id];
    const retire=p.age>=36+(t.id===S.user?Math.floor((G.mgr(S).vet-1)/2):0)&&r()<.6;
@@ -758,6 +764,7 @@ G.endSeason=function(S){
  S.expired=expired;
  st.forEach((row,i)=>{const t=S.teams.find(x=>x.id===row.id);const prize=Math.round((20-i)*0.35*10)/10;t.fin.tr=Math.round((t.fin.tr*0.5+t.fin.tr0||t.fin.tr)*100)/100;t.fin.tr+=prize*.3;t.fin.tr=Math.round(t.fin.tr*100)/100});
  const champ=st[0].id;S.history=(S.history||[]);S.history.push({season:S.season,champ,table:st.slice(0,3).map(x=>x.id),user:st.findIndex(x=>x.id===S.user)+1});
+ G.facSeasonEnd(S);
  G.refreshNat(S);S.season++;S.window='summer';
  S.teams.forEach(t=>{t.fin.wage=Math.round(Math.max(t.fin.wage,t.pl.reduce((a,id)=>a+S.players[id].w,0)*1.1)*10)/10});
  G.makeFixtures(S,r);
@@ -793,6 +800,34 @@ G.renewApply=function(S,pid,offer){
  if(wages>t.fin.wage+1e-9)return{ok:false,why:'wage'};
  p.w=offer.wage;p.ct=offer.years;p.morale=Math.min(100,p.morale+5);G.xp(S,'neg',4);G.xp(S,'mot',1);return{ok:true}};
 G.potSeen=function(S,p){if(p.team===S.user)return p.pot;const sc=G.mgr(S).scout;const amp=Math.max(0,7-2*(sc-1));let h=[...String(p.id)].reduce((a,c)=>Math.imul(a^c.charCodeAt(0),16777619)>>>0,2166136261);h=Math.imul(h^(S.season*31+7),2654435761)>>>0;h^=h>>>15;const n=Math.round((h/4294967296-.5)*2*amp);return Math.max(p.ovr,Math.min(99,p.pot+n))};
+// ---------- facilities (phase 3) ----------
+G.FAC={stad:{base:3,mt:.3},train:{base:2,mt:.09},acad:{base:1.5,mt:.07},med:{base:1.25,mt:.06},shop:{base:1,mt:.05}};
+G.FACMAX=5;
+G.fac=function(S){if(!S.fac)S.fac={stad:1,train:1,acad:1,med:1,shop:1};if(S.fbud==null)S.fbud=8;return S.fac};
+G.facCost=function(S,k){const f=G.fac(S);if(f[k]>=G.FACMAX)return null;return Math.round(G.FAC[k].base*f[k]*100)/100};
+G.facUpgrade=function(S,k){const f=G.fac(S);if(!G.FAC[k])return{ok:false,why:'bad'};const c=G.facCost(S,k);if(c==null)return{ok:false,why:'max'};
+ if(c>S.fbud+1e-9)return{ok:false,why:'budget',cost:c};
+ S.fbud=Math.round((S.fbud-c)*100)/100;f[k]++;return{ok:true,cost:c,level:f[k]}};
+G.facGate=function(S){return 1+.12*(G.fac(S).stad-1)};
+G.facWeekly=function(S,home){const f=G.fac(S);return (.1+.08*(f.shop-1))/ (home?1:2)/ 1.9};
+G.facMaint=function(S){const f=G.fac(S);return Math.round(Object.keys(G.FAC).reduce((s,k)=>s+G.FAC[k].mt*(f[k]-1),0)*100)/100};
+G.facSeasonEnd=function(S){G.fac(S);const ut=S.teams.find(x=>x.id===S.user);ut.fin.cash=Math.round((ut.fin.cash-G.facMaint(S))*1000)/1000;S.fbud=Math.round((S.fbud+8)*100)/100};
+// ---------- loans (phase 3) ----------
+G.loans=function(S){return Object.values(S.players).filter(p=>p.loan&&p.loan.from===S.user)};
+G.loanOffers=function(S,pid){const p=S.players[pid];return S.teams.filter(t=>t.id!==S.user&&t.pl.length<32&&t.id!==p.team).map(t=>{const strength=t.pl.map(id=>S.players[id].ovr).sort((a,b)=>b-a).slice(0,14);const need=strength.filter(o=>o<p.ovr).length;return{team:t.id,rank:need,avg:Math.round(strength.reduce((a,b)=>a+b,0)/strength.length)}}).filter(o=>o.rank>=3).sort((a,b)=>b.avg-a.avg).slice(0,5)};
+G.loanOut=function(S,pid,toId,pct){
+ const ut=S.teams.find(x=>x.id===S.user);const p=S.players[pid];const to=S.teams.find(x=>x.id===toId);
+ if(!p||p.team!==S.user||p.loan)return{ok:false,why:'bad'};if(!to||to.id===S.user)return{ok:false,why:'bad'};
+ if(!G.windowOpen(S))return{ok:false,why:'window'};if(ut.pl.length<=18)return{ok:false,why:'min'};if(to.pl.length>=32)return{ok:false,why:'full'};
+ if(![.5,.75,1].includes(pct))return{ok:false,why:'pct'};
+ ut.pl=ut.pl.filter(x=>x!==pid);ut.lineup=ut.lineup.map(x=>x===pid?null:x);ut.bench=ut.bench.filter(x=>x!==pid);
+ to.pl.push(pid);p.team=toId;p.loan={from:S.user,to:toId,pct,round:S.round,season:S.season};
+ S.log.push({k:'loan',pid,fee:0,round:S.round,season:S.season,to:toId});G.autoLineup(S,to);return{ok:true}};
+G.loanBack=function(S,p){const ut=S.teams.find(x=>x.id===S.user);const to=S.teams.find(x=>x.id===p.team);
+ if(to){to.pl=to.pl.filter(x=>x!==p.id);to.lineup=to.lineup.map(x=>x===p.id?null:x);to.bench=to.bench.filter(x=>x!==p.id)}
+ ut.pl.push(p.id);p.team=S.user;delete p.loan;if(ut.bench.length<9)ut.bench.push(p.id);if(to)G.autoLineup(S,to)};
+G.loanRecall=function(S,pid){const p=S.players[pid];if(!p||!p.loan||p.loan.from!==S.user)return{ok:false,why:'bad'};if(!G.windowOpen(S))return{ok:false,why:'window'};G.loanBack(S,p);return{ok:true}};
+G.loanReturn=function(S){S.loanBack=[];G.loans(S).forEach(p=>{S.loanBack.push(p.id);G.loanBack(S,p)})};
 G.fmt=function(v){if(v>=1)return (Math.round(v*10)/10)+'M';return Math.round(v*1000)+'K'};
 if(typeof module!=='undefined')module.exports=G;else root.G=G;
 })(typeof window!=='undefined'?window:globalThis);
@@ -846,12 +881,12 @@ function load(){try{const s=localStorage.getItem(SAVE);if(s){S=JSON.parse(s);ret
 function autosave(){if(S&&S.settings.autosave)save(false)}
 const MENU=[['home','⌂'],['squad','☷'],['tactics','▦'],['table','≡'],['transfers','⇄'],['finance','$']];
 function go(screen,p){ui.screen=screen;ui.p=p||{};ui.drawer=false;ui.sheet=null;render();window.scrollTo(0,0)}
-function title(){const k={home:'home',squad:'squad',tactics:'tactics',table:'table',transfers:'transfers',finance:'finance',settings:'settings',player:'squad',renew:'squad',bid:'transfers',match:'match',season:'endseason'}[ui.screen];return T(k||'home')}
+function title(){const k={home:'home',squad:'squad',tactics:'tactics',table:'table',transfers:'transfers',finance:'finance',settings:'settings',player:'squad',fac:'finance',loan:'squad',renew:'squad',bid:'transfers',match:'match',season:'endseason'}[ui.screen];return T(k||'home')}
 function render(){G._ov=(S&&S.ov)||null;
  const root=$('#root');
  if(!S){root.innerHTML=newGameView();document.documentElement.dir=L()==='ar'?'rtl':'ltr';return}
  const t=ut();let body='';
- try{body=({home:homeV,squad:squadV,tactics:tacV,table:tableV,transfers:trV,finance:finV,settings:setV,player:playerV,bid:bidV,renew:renewV,match:matchShell,season:seasonV})[ui.screen]()}catch(e){body='<div class="pg"><div class="card">UI error: '+e.message+'</div></div>';console.error(e)}
+ try{body=({home:homeV,squad:squadV,tactics:tacV,table:tableV,transfers:trV,finance:finV,fac:facV,loan:loanV,settings:setV,player:playerV,bid:bidV,renew:renewV,match:matchShell,season:seasonV})[ui.screen]()}catch(e){body='<div class="pg"><div class="card">UI error: '+e.message+'</div></div>';console.error(e)}
  const inMatch=ui.screen==='match';
  root.innerHTML=`<div class="top"><button class="ib" data-act="drawer">☰</button><div class="ttl">${title()}<div class="sub">${bd(tn(t))} · ${S.season}</div></div><div class="coins">${money(t.fin.tr)}</div></div>
  ${window.__nostore?'<div class="card" style="margin:8px;border-color:#e67e22">'+(AR()?'تنبيه: المتصفح مش سامح بالحفظ هنا. اللعبة هتشتغل بس هتضيع لو قفلت الصفحة. افتحها من رابط الموقع.':'Warning: this browser blocks saving here. Progress is lost when you close the page.')+'</div>':''}${body}
@@ -921,8 +956,9 @@ function squadV(){
  const view=ui.tab.squadView||'map';
  const mapCard=view==='map'?`<div class="pitch" data-drag="1" id="squadMap" style="margin:6px 0">${PITCH_LN}${ZONES()}${mapSlots(t,'player',null)}</div><div class="hint" style="margin:4px 0 8px">${AR()?'اضغط على لاعب لفتح صفحته، واضغط مطولاً واسحبه لتغيير مكانه. النقطة الحمرا يعني مصاب أو موقوف، والإطار الأحمر يعني بيلعب في مركز مش مركزه.':'Tap a player to open him. Red dot: injured or suspended. Red ring: out of position.'} · ${t.formation}</div><div class="card" id="benchCard"><h4>${AR()?'البدلاء':'Bench'}<span>${t.bench.length}</span></h4><div class="chips" style="flex-wrap:wrap">${t.bench.map(P).map(p=>`<button class="chip" data-act="player" data-id="${p.id}">${T(p.pos)} ${bd(pname(p).split(' ').slice(-1)[0])} <bdi dir="ltr">${p.ovr}</bdi></button>`).join('')}</div></div>`:'';
  const tog=`<div class="chips"><button class="chip ${view==='map'?'on':''}" data-act="sqv" data-v="map">${AR()?'خريطة':'Map'}</button><button class="chip ${view==='list'?'on':''}" data-act="sqv" data-v="list">${AR()?'قائمة':'List'}</button></div>`;
+const lns=G.loans(S);const loanCard=lns.length?`<div class="card" id="loanCard"><h4>${AR()?'معارين':'On loan'}<span>${lns.length}</span></h4>${lns.map(p=>{const tm=S.teams.find(x=>x.id===p.team);return`<div class="row" data-loan="${p.id}"><div style="flex:1"><div class="nm">${nm(p)}</div><div class="mt">${tm.name} · ${ovrB(p)} · ${AR()?'لعب':'Apps'} <bdi dir="ltr">${p.apps}</bdi> · ${AR()?'أهداف':'G'} <bdi dir="ltr">${p.goals}</bdi> · <bdi dir="ltr">${p.mins}'</bdi> · ${AR()?'النادي المستعير بيدفع':'Borrower pays'} <bdi dir="ltr">${Math.round(p.loan.pct*100)}%</bdi></div></div>${G.windowOpen(S)?`<button class="btn" data-act="recall" data-id="${p.id}">${AR()?'استدعاء':'Recall'}</button>`:''}</div>`}).join('')}<div class="hint">${AR()?'بيرجعوا لك أوتوماتيك نهاية الموسم. الاستدعاء في فترة الانتقالات بس. اللي بيلعب 900 دقيقة أو أكتر بيتطور أحسن.':'They return at season end. Recall only in transfer windows. 900+ minutes boosts growth.'}</div></div>`:'';
  const exp=t.pl.map(P).filter(p=>p.ct<=1).sort((x,y)=>y.ovr-x.ovr);
- const estN=S.packInfo&&S.packInfo.est?`<div class="hint" id="estNote" style="margin:4px 0">${AR()?'التقييمات تقديرية (محسوبة من بيانات مفتوحة، مش تقييمات رسمية).':'Ratings are estimates (computed from open data), not official.'}</div>`:'';return`<div class="pg">${tog}${estN}${mapCard}${exp.length?`<div class="card" id="expCard"><h4>${AR()?'عقود بتنتهي':'Expiring contracts'}<span>${exp.length}</span></h4>${exp.map(p=>`<div class="row"><div data-act="player" data-id="${p.id}" style="flex:1"><div class="nm">${nm(p)}</div><div class="mt">${posT(p.pos)} · ${ovrB(p)} · ${money(p.w)}</div></div><button class="btn p" data-act="renew" data-id="${p.id}">${AR()?'جدد':'Renew'}</button></div>`).join('')}</div>`:''}<div class="chips">${['',...G.POS].map(x=>`<button class="chip ${pos===x?'on':''}" data-act="tab" data-k="squadPos" data-v="${x}">${x?T(x):T('all')}</button>`).join('')}</div>
+ const estN=S.packInfo&&S.packInfo.est?`<div class="hint" id="estNote" style="margin:4px 0">${AR()?'التقييمات تقديرية (محسوبة من بيانات مفتوحة، مش تقييمات رسمية).':'Ratings are estimates (computed from open data), not official.'}</div>`:'';return`<div class="pg">${tog}${estN}${mapCard}${loanCard}${exp.length?`<div class="card" id="expCard"><h4>${AR()?'عقود بتنتهي':'Expiring contracts'}<span>${exp.length}</span></h4>${exp.map(p=>`<div class="row"><div data-act="player" data-id="${p.id}" style="flex:1"><div class="nm">${nm(p)}</div><div class="mt">${posT(p.pos)} · ${ovrB(p)} · ${money(p.w)}</div></div><button class="btn p" data-act="renew" data-id="${p.id}">${AR()?'جدد':'Renew'}</button></div>`).join('')}</div>`:''}<div class="chips">${['',...G.POS].map(x=>`<button class="chip ${pos===x?'on':''}" data-act="tab" data-k="squadPos" data-v="${x}">${x?T(x):T('all')}</button>`).join('')}</div>
  <div class="card">${pl.map(p=>`<div class="row" data-act="player" data-id="${p.id}">${posT(p.pos)}<div><div class="nm">${nm(p)}</div><div class="mt">${p.age} · ${T('fit')} ${Math.round(p.fit)}% · ${p.goals}G ${p.ast}A</div></div><div class="rt" style="margin-inline-start:auto">${ovrB(p)}<div>${status(p)}</div></div></div>`).join('')}</div></div>`}
 function playerV(){
  const p=P(ui.p.id);const mine=p.team===S.user;const tm_=p.team?team(p.team):null;
@@ -934,7 +970,7 @@ function playerV(){
  <div class="card"><h4>${AR()?'المهارات':'Attributes'}</h4>${attrs.map(a=>`<div class="kv"><span>${AR()?({gk:'حراسة',shoot:'تسديد',pass:'تمرير',def:'دفاع',pace:'سرعة',phys:'قوة'})[a[0]]:a[0].toUpperCase()}</span><b>${a[1]}</b></div><div class="bar"><i style="width:${a[1]}%"></i></div>`).join('')}</div>
  ${mine?`<div class="card" id="roleCard">${['ip','oop'].map(ph=>{const sl=ph==='ip'?(ut().roles||{}):(ut().roles2||{});const ck=sl[p.id];const fm=ck?G.famOf(p,ck):0;const wk=!ck||fm>=100?0:Math.ceil((100-fm)/G.famRate(S,p));
  const ks=Object.keys(G.ROLES).filter(k=>{const R=G.ROLES[k];return R.pos.includes(p.pos)&&(R.ph==='both'||R.ph===ph)});
- return`<div class="rslot" data-ph="${ph}"><h4>${ph==='ip'?(AR()?'دوره بالكورة':'With the ball'):(AR()?'دوره من غير كورة':'Without the ball')}</h4>${ck?`<div class="famrow"><b>${G.ROLES[ck].ar}</b> <span class="mut">${AR()?'الإلمام':'Familiarity'}</span> <bdi dir="ltr">${Math.round(fm)}%</bdi><div class="famb"><i style="width:${fm}%"></i></div><div class="mut sm">${fm>=100?(AR()?'متدرب بالكامل':'Fully trained'):(AR()?'أداؤه أقل لحد ما يتدرب. باقي تقريبا '+wk+' أسبوع':'Plays worse until trained. About '+wk+' weeks left')}</div></div>`:''}<div class="chips"><button class="chip ${!ck?'on':''}" data-act="prole" data-id="${p.id}" data-ph="${ph}" data-r="">${AR()?'عادي':'Standard'}</button>${ks.map(k=>`<button class="chip ${ck===k?'on':''}" data-act="prole" data-id="${p.id}" data-ph="${ph}" data-r="${k}">${G.ROLES[k].ar} <bdi dir="ltr">${Math.round(G.famOf(p,k))}%</bdi></button>`).join('')}</div></div>`}).join('')}</div><button class="btn p w" data-act="renew" data-id="${p.id}">${AR()?'جدد العقد':'Renew contract'}</button><div class="sp"></div><button class="btn d w" data-act="sell" data-id="${p.id}">${T('sell')}</button>`:`<button class="btn p w" data-act="bid" data-id="${p.id}">${T('bid')}</button>`}</div>`}
+ return`<div class="rslot" data-ph="${ph}"><h4>${ph==='ip'?(AR()?'دوره بالكورة':'With the ball'):(AR()?'دوره من غير كورة':'Without the ball')}</h4>${ck?`<div class="famrow"><b>${G.ROLES[ck].ar}</b> <span class="mut">${AR()?'الإلمام':'Familiarity'}</span> <bdi dir="ltr">${Math.round(fm)}%</bdi><div class="famb"><i style="width:${fm}%"></i></div><div class="mut sm">${fm>=100?(AR()?'متدرب بالكامل':'Fully trained'):(AR()?'أداؤه أقل لحد ما يتدرب. باقي تقريبا '+wk+' أسبوع':'Plays worse until trained. About '+wk+' weeks left')}</div></div>`:''}<div class="chips"><button class="chip ${!ck?'on':''}" data-act="prole" data-id="${p.id}" data-ph="${ph}" data-r="">${AR()?'عادي':'Standard'}</button>${ks.map(k=>`<button class="chip ${ck===k?'on':''}" data-act="prole" data-id="${p.id}" data-ph="${ph}" data-r="${k}">${G.ROLES[k].ar} <bdi dir="ltr">${Math.round(G.famOf(p,k))}%</bdi></button>`).join('')}</div></div>`}).join('')}</div><button class="btn p w" data-act="renew" data-id="${p.id}">${AR()?'جدد العقد':'Renew contract'}</button><div class="sp"></div><button class="btn w" data-act="loanto" data-id="${p.id}">${AR()?'أعِر اللاعب':'Loan out'}</button><div class="sp"></div><button class="btn d w" data-act="sell" data-id="${p.id}">${T('sell')}</button>`:`<button class="btn p w" data-act="bid" data-id="${p.id}">${T('bid')}</button>`}</div>`}
 // ---------- tactics / lineup ----------
 function renewV(){
  const b=ui.p.b;const p=P(b.pid);const d=G.renewDemand(S,p);const o=b.offer;
@@ -993,8 +1029,19 @@ function swapSel(k,i,id){
 function finV(){
  const t=ut();const wages=t.pl.reduce((s,id)=>s+P(id).w,0);
  const deals=S.log.filter(l=>l.season===S.season);
- return`<div class="pg"><div class="card"><h4>${T('finance')}</h4><div class="kv"><span>${T('budget')}</span><b>${money(t.fin.tr)}</b></div><div class="kv"><span>${T('wage')}</span><b>${money(t.fin.wage)}</b></div><div class="kv"><span>${T('wageY')}</span><b>${money(wages)}</b></div><div class="bar" style="margin-top:6px"><i style="width:${Math.min(100,wages/t.fin.wage*100)}%;background:${wages/t.fin.wage>.95?'var(--red)':'var(--grn)'}"></i></div></div>
+ return`<div class="pg"><button class="btn p w" data-act="facgo" id="facBtn">${AR()?'المنشآت والإنشاءات':'Facilities'}</button><div class="sp"></div><div class="card"><h4>${T('finance')}</h4><div class="kv"><span>${T('budget')}</span><b>${money(t.fin.tr)}</b></div><div class="kv"><span>${T('wage')}</span><b>${money(t.fin.wage)}</b></div><div class="kv"><span>${T('wageY')}</span><b>${money(wages)}</b></div><div class="bar" style="margin-top:6px"><i style="width:${Math.min(100,wages/t.fin.wage*100)}%;background:${wages/t.fin.wage>.95?'var(--red)':'var(--grn)'}"></i></div></div>
  <div class="card"><h4>${AR()?'صفقات الموسم':'Deals this season'}</h4>${deals.map(l=>`<div class="kv" style="color:var(--txt)"><span>${l.k==='sign'?'+':'-'} ${P(l.pid)?nm(P(l.pid)):''}</span><b>${money(l.fee)}</b></div>`).join('')||'<div class="hint">-</div>'}</div></div>`}
+function facV(){
+ const f=G.fac(S);const N={stad:['الملعب','Stadium'],train:['مركز التدريب','Training'],acad:['الأكاديمية','Academy'],med:['المركز الطبي','Medical'],shop:['المتجر','Shop']};
+ const E={stad:l=>(AR()?'دخل التذاكر +':'Gate income +')+Math.round(12*(l-1))+'%',train:l=>(AR()?'تطور اللاعيبة السنوي +':'Yearly growth +')+(0.15*(l-1)).toFixed(2),acad:l=>(AR()?'تطور الشباب +':'Youth growth +')+(0.2*(l-1)).toFixed(1),med:l=>(AR()?'تعافي أسرع من الإصابة +':'Faster injury recovery +')+Math.round(12*(l-1))+'%',shop:l=>(AR()?'دخل أسبوعي +':'Weekly income +')+(0.08*(l-1)).toFixed(2)+'M'};
+ return`<div class="pg"><div class="card" id="facBud"><h4>${AR()?'ميزانية الإنشاءات':'Construction budget'}<span>${money(S.fbud)}</span></h4><div class="hint">${AR()?'ميزانية منفصلة عن الانتقالات والرواتب. بتزيد 8M كل موسم والباقي بيترحل.':'Separate from transfers and wages. +8M each season, leftover carries over.'}</div><div class="kv"><span>${AR()?'الصيانة السنوية (بتتخصم نهاية الموسم)':'Yearly upkeep (charged at season end)'}</span><b>${money(G.facMaint(S))}</b></div></div>
+ ${Object.keys(N).map(k=>{const c=G.facCost(S,k);const l=f[k];const can=c!=null&&c<=S.fbud+1e-9;return`<div class="card" data-fac="${k}"><h4>${N[k][AR()?0:1]}<span>${AR()?'مستوى':'Lv'} <bdi dir="ltr">${l}/${G.FACMAX}</bdi></span></h4><div class="bar"><i style="width:${l/G.FACMAX*100}%"></i></div><div class="kv"><span>${AR()?'الأثر الحالي':'Now'}</span><b>${E[k](l)}</b></div><div class="kv"><span>${AR()?'الصيانة':'Upkeep'}</span><b>${money(G.FAC[k].mt*(l-1))}</b></div>${c==null?`<div class="hint">${AR()?'أعلى مستوى':'Max level'}</div>`:`<div class="kv"><span>${AR()?'بعد الترقية':'After upgrade'}</span><b>${E[k](l+1)}</b></div><button class="btn p w" data-act="facup" data-k="${k}" ${can?'':'disabled'}>${AR()?'ارفع':'Upgrade'} · ${money(c)}</button>${can?'':`<div class="hint">${AR()?'الميزانية مش كفاية':'Not enough budget'}</div>`}`}</div>`}).join('')}</div>`}
+function loanV(){
+ const b=ui.p.b;const p=P(b.pid);const offs=G.loanOffers(S,b.pid);if(b.to==null&&offs.length)b.to=offs[0].team;if(!b.pct)b.pct=.75;
+ return`<div class="pg"><div class="card"><h4>${AR()?'إعارة':'Loan'} · ${nm(p)}<span>${ovrB(p)}</span></h4><div class="hint">${AR()?'الإعارة لحد نهاية الموسم. اللاعب بيلعب في النادي التاني وبيرجع لك أوتوماتيك. النادي اللي بيستلفه بيدفع نسبة من أجره، والباقي عليك.':'Loan lasts until season end. The borrower pays a share of his wage, you pay the rest.'}</div>${G.windowOpen(S)?'':`<div class="hint" id="loanWin" style="color:var(--red)">${AR()?'الإعارة في فترة الانتقالات بس.':'Loans only in transfer windows.'}</div>`}</div>
+ <div class="card"><h4>${AR()?'النادي':'Club'}</h4>${offs.length?offs.map(o=>{const tm=S.teams.find(x=>x.id===o.team);return`<div class="row" data-act="loanclub" data-id="${o.team}"><div style="flex:1"><div class="nm">${tm.name}</div><div class="mt">${AR()?'متوسط أفضل 14':'Top-14 avg'} <bdi dir="ltr">${o.avg}</bdi> · ${AR()?'هيلعب قدام':'He would start over'} <bdi dir="ltr">${o.rank}</bdi></div></div><div class="chip ${b.to===o.team?'on':''}">${b.to===o.team?'✓':''}</div></div>`}).join(''):`<div class="hint">${AR()?'مفيش نادي مناسب.':'No suitable club.'}</div>`}</div>
+ <div class="card"><h4>${AR()?'نسبة الأجر اللي بيدفعها النادي':'Borrower wage share'}</h4><div class="chips">${[.5,.75,1].map(x=>`<button class="chip ${b.pct===x?'on':''}" data-act="loanpct" data-v="${x}"><bdi dir="ltr">${x*100}%</bdi></button>`).join('')}</div><div class="kv"><span>${AR()?'هتدفع انت':'You pay'}</span><b>${money(p.w*(1-b.pct))}/${AR()?'سنة':'yr'}</b></div></div>
+ <button class="btn p w" id="loanGo" data-act="loango" ${offs.length&&G.windowOpen(S)?'':'disabled'}>${AR()?'أكد الإعارة':'Confirm loan'}</button>${b.msg?`<div class="hint" id="loanMsg">${b.msg}</div>`:''}</div>`}
 function setV(){
  return`<div class="pg"><div class="card"><h4>${T('lang')}</h4><div class="seg"><button data-act="lang" data-v="ar" class="${L()==='ar'?'on':''}">العربية</button><button data-act="lang" data-v="en" class="${L()==='en'?'on':''}">English</button></div></div>
  <div class="card"><h4>${T('autosave')}</h4><div class="seg"><button data-act="auto_s" data-v="1" class="${S.settings.autosave?'on':''}">ON</button><button data-act="auto_s" data-v="0" class="${!S.settings.autosave?'on':''}">OFF</button></div></div>
@@ -1270,6 +1317,13 @@ document.addEventListener('click',e=>{
   case'yr':{const o=ui.p.b.offer;o.years=Math.max(1,Math.min(5,o.years+ +d.d));render();break}
   case'role':ui.p.b.offer.role=d.v;render();break;
   case'signit':signIt();break;
+  case'facup':{const r=G.facUpgrade(S,d.k);if(r.ok){toast(AR()?'اتبنت الترقية':'Upgraded');autosave()}render();break}
+  case'facgo':ui.screen='fac';render();break;
+  case'loanto':ui.screen='loan';ui.p={b:{pid:d.id,to:null,pct:.75,msg:''}};render();break;
+  case'loanclub':ui.p.b.to=d.id;render();break;
+  case'loanpct':ui.p.b.pct=parseFloat(d.v);render();break;
+  case'loango':{const b=ui.p.b;const r=G.loanOut(S,b.pid,b.to,b.pct);if(r.ok){toast(AR()?'اتعار اللاعب':'Loaned');autosave();go('squad')}else{b.msg=r.why==='min'?(AR()?'التشكيلة لازم تفضل 18 لاعب على الأقل.':'Squad must keep 18 players.'):(AR()?'مش ممكن دلوقتي.':'Not possible now.');render()}break}
+  case'recall':{const r=G.loanRecall(S,d.id);if(r.ok){toast(AR()?'اتستدعى':'Recalled');autosave()}render();break}
   case'sell':{const offers=G.sellOffers(S,d.id,G.rng(Date.now()%99999));ui.screen='bid';ui.p={b:{step:'sell',pid:d.id,offers}};render();break}
   case'accsell':{const b=ui.p.b;const o=b.offers[+d.i];const r=G.completeSale(S,b.pid,o.team,o.fee);if(!r.ok){toast(r.why==='window'?(AR()?'فترة الانتقالات مقفولة':'Window closed'):(AR()?'عدد اللاعيبة قليل':'Squad too small'));break}toast('✓ '+money(o.fee));autosave();go('squad');break}
   case'fpos':ui.filt.pos=d.v;render();break;
