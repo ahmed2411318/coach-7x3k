@@ -453,7 +453,7 @@ MP.teamRatings=function(s){
  let A=0,M=0,D=0,wA=0,wM=0,wD=0,gk=40,gkD=1;
  // full-team denominators from formation slot weights
  f.forEach(sl=>{const w=LW[sl[0]];wA+=w[0];wM+=w[1];wD+=w[2]});
- side.on.forEach(o=>{if(o.off)return;const p=this.pl(o.id);const w=LW[o.pos];const fitm=G.fit(p,o.pos)*(0.55+0.45*clamp(o.fit,0,100)/100)*(1+((p.morale==null?70:p.morale)-70)*.0008);
+ side.on.forEach(o=>{if(o.off)return;const p=this.pl(o.id);const w=LW[o.pos];const fitm=G.fit(p,o.pos)*(0.55+0.45*clamp(o.fit,0,100)/100)*(1+((p.morale==null?70:p.morale)-70)*.0008)*G.chemMul(side.team===this.S.user?G.chemOf(this.S,p):70);
   if(o.pos==='GK'){const gre=G.roleFx(side.t,p,'GK');gk=(p.gk||p.ovr)*(0.8+0.2*clamp(o.fit,0,100)/100)*(p.pos==='GK'?1:.4)*(gre?1+gre.g:1);gkD=gre?1+gre.d:1;return}
   const ls=playerLineScores(p);const re=G.roleFx(side.t,p,o.pos);const ra=re?1+re.a:1,rm=re?1+re.m:1,rd=re?1+re.d:1;A+=w[0]*ls.att*fitm*ra;M+=w[1]*ls.mid*fitm*rm;D+=w[2]*ls.def*fitm*rd});
  const rr={A:A/wA,M:M/wM,D:D/wD*gkD,gk};
@@ -629,7 +629,9 @@ MP.commit=function(){
    p.fit=Math.max(30,x.fit);
    if(conceded===0&&(x.pos==='GK'||x.pos==='CB'||x.pos==='LB'||x.pos==='RB'))rt.r+=.5;
    const gd=m.score[s]-conceded;rt.r+=gd*.15;
+   if(p.team===S.user)rt.r+=(G.chemOf(S,p)-70)*.004;
    rt.r=clamp(Math.round((rt.r+(m.r()-.5)*.8)*10)/10,3,10);
+   if(p.team===S.user)G.chemMatch(S,p,x.min||0,gd,rt.r);
    p.rat.push(rt.r);if(p.rat.length>20)p.rat.shift();
    if(p.redNow){p.susp=3;p.suspR=S.round;p.redNow=0}
    if(x.card===1||(x.card===2&&!p.susp)){}
@@ -732,6 +734,59 @@ G.roleEff=function(p,key,pos,ph){const R=G.ROLES[key];if(!R||R.pos.indexOf(pos)<
  return{a:f('a'),m:f('m'),d:f('d'),g:f('g'),eff,fam:Math.round(fam*100),ph}};
 G.roleFx=function(t,p,pos){let o=null;[[t.roles&&t.roles[p.id],'ip'],[t.roles2&&t.roles2[p.id],'oop']].forEach(x=>{if(!x[0])return;const e=G.roleEff(p,x[0],pos,x[1]);if(!e)return;o=o||{a:0,m:0,d:0,g:0};['a','m','d','g'].forEach(c=>o[c]+=e[c])});return o};
 G.famRate=function(S,p){const m=G.mgr(S);const ag=p.age<=21?1.3:p.age>=31?.7:1;return(2.5+.8*(m.train-1))*ag};
+// ---------- chemistry (dynamic: manager talks, matches, teammates) ----------
+const CHEM_DF=['CB','LB','RB','DM','CDM'];
+const clampC=v=>Math.max(0,Math.min(100,v));
+// how well a player's attributes suit the team's style (0.5-0.9)
+G.styleFit=function(p,t){t=t||{ment:2,press:2,line:1};if(p.pos==='GK')return .85;const df=CHEM_DF.includes(p.pos);let a,b,c;
+ if(t.ment>=3)a=df?(p.pass*.5+p.pace*.3+p.def*.2)/100:(p.shoot*.4+p.pass*.4+p.pace*.2)/100;
+ else if(t.ment<=1)a=(p.def*.4+p.phys*.3+p.sta*.3)/100;else a=p.ovr/100*.95;
+ b=t.press>=3?(p.sta*.6+p.phys*.2+p.pace*.2)/100:t.press<=1?.85:.8;
+ c=t.line>=3?(p.pace*.7+(df?p.def:p.ovr)*.3)/100:.8;return .5*a+.3*b+.2*c};
+// style suitability 0..100 in steps of 10 (0 = does not suit the style at all)
+G.chemCap=function(S,p){const t=S.teams.find(x=>x.id===S.user);const f=G.styleFit(p,t&&t.tac);return Math.round(Math.max(0,Math.min(1,(f-.62)/.13))*10)*10};
+G.chemStart=function(S,p){const t=S.teams.find(x=>x.id===S.user);const cap=G.chemCap(S,p);
+ const mates=t.pl.filter(id=>id!==p.id&&S.players[id].nat===p.nat).length;
+ let i=(mates>=3?2:mates>=1?1:0)+(p.age<=23?1:0);i=Math.max(0,Math.min(3,i));
+ return Math.round(cap*[.4,.6,.8,1][i]/20)*20};
+G.chemInit=function(S,p,arrival){p.chemTm=S.user;p.chem=arrival?G.chemStart(S,p):Math.max(G.chemCap(S,p),40);p.chemT=null;p.cd={m:0,t:0,s:0};p.chemLast=p.chem;p.chemMsgR=null;return p.chem};
+G.chemOf=function(S,p){if(!p||p.team!==S.user)return 70;if(p.chem==null||p.chemTm!==S.user)G.chemInit(S,p,false);return p.chem};
+G.chemTeam=function(S){const t=S.teams.find(x=>x.id===S.user);const ids=(t.lineup||[]).filter(Boolean);if(!ids.length)return 0;return Math.round(ids.reduce((a,id)=>a+G.chemOf(S,S.players[id]),0)/ids.length)};
+G.chemMul=function(c){return 1+(c-70)*.0007};
+// src: m = matches, t = talks with the manager, s = teammates
+G.chemAdd=function(S,p,src,d){const c=G.chemOf(S,p);const n=clampC(c+d);p.cd=p.cd||{m:0,t:0,s:0};p.cd[src]=(p.cd[src]||0)+(n-c);p.chem=Math.round(n*10)/10};
+// the squad around a player: same-nationality mates count double
+G.chemSocial=function(S,p){const t=S.teams.find(x=>x.id===S.user);let sw=0,sv=0;t.pl.forEach(id=>{if(id===p.id)return;const q=S.players[id];const w=q.nat===p.nat?2:1;sw+=w;sv+=w*G.chemOf(S,q)});return sw?sv/sw:50};
+// after a match (called once the rating is final): result and form move chemistry, playing time pulls it toward its environment
+G.chemMatch=function(S,p,min,gd,rating){if(min<=0)return;const k=Math.min(1,min/90);
+ const target=.45*G.chemCap(S,p)+.30*G.chemSocial(S,p)+.25*Math.max(0,Math.min(100,((p.morale==null?70:p.morale)-30)*1.43));
+ const c=G.chemOf(S,p);
+ G.chemAdd(S,p,'m',(target-c)*.10*k+(gd>0?2:gd<0?-2:0)*k+(rating-6.5)*1.4*k+1.2*k);
+ p.chemT=S.season*100+S.round};
+// weekly: players left out lose touch (stars more), everyone is pulled a little toward the squad; meaningful changes reach the inbox
+G.chemWeek=function(S,played){const t=S.teams.find(x=>x.id===S.user);const stamp=S.season*100+S.round;
+ t.pl.forEach(id=>{const p=S.players[id];G.chemOf(S,p);
+  if(played){if(p.chemT!==stamp)G.chemAdd(S,p,'m',-(p.ovr>=72?1.6:.6));G.chemAdd(S,p,'s',(G.chemSocial(S,p)-p.chem)*.05)}
+  const dl=p.chem-(p.chemLast==null?p.chem:p.chemLast);
+  if(Math.abs(dl)>=15&&(p.chemMsgR==null||S.season*100+S.round-p.chemMsgR>=3)){
+   const cd=p.cd||{};const ks=['m','t','s'];const top=ks.sort((a,b)=>Math.abs(cd[b]||0)-Math.abs(cd[a]||0))[0];const up=dl>0;const v=Math.round(p.chem);
+   const WHY={m:[up?'بسبب اللعب والنتايج':'بسبب قلة اللعب والنتايج',up?'because of playing time and results':'because of limited playing time and results'],t:[up?'بعد كلامك معاه':'بعد كلامك معاه',up?'after your talks with him':'after your talks with him'],s:[up?'بسبب زمايله في الفريق':'بسبب علاقته بزمايله',up?'because of his teammates':'because of his relationship with teammates']}[top];
+   G.msg(S,{k:'chem',key:'chemd'+id+'_'+stamp,pid:id,go:'player',ar:['كيميستري '+p.n+(up?' زادت':' نزلت')+': '+v,p.n+' كيميستريته '+(up?'طلعت':'نزلت')+' من '+Math.round(p.chemLast)+' لـ'+v+' '+WHY[0]+'.'],en:[p.n+' chemistry '+(up?'up':'down')+': '+v,p.n+' chemistry went from '+Math.round(p.chemLast)+' to '+v+' '+WHY[1]+'.']});
+   p.chemLast=p.chem;p.chemMsgR=stamp;p.cd={m:0,t:0,s:0}}})};
+// a teammate arrives or leaves: countrymen react
+G.chemTeammates=function(S,p,arrived){const t=S.teams.find(x=>x.id===S.user);t.pl.forEach(id=>{if(id===p.id)return;const q=S.players[id];if(q.nat!==p.nat)return;G.chemAdd(S,q,'s',arrived?2:-3)})};
+// talks with the manager (one per player every 3 rounds)
+G.TALKS={praise:{ar:'مدح وتشجيع',en:'Praise'},demand:{ar:'اطلب منه أكتر',en:'Demand more'},role:{ar:'اشرح له دوره',en:'Explain his role'},mates:{ar:'اطلب منه يساعد زمايله',en:'Ask him to help teammates'}};
+G.talkReady=function(S,p){const t=p.talkAt;return t==null||S.season*100+S.round-t>=3};
+G.talk=function(S,pid,kind){const p=S.players[pid];if(!p||p.team!==S.user||!G.TALKS[kind])return{ok:false,why:'bad'};if(!G.talkReady(S,p))return{ok:false,why:'wait'};
+ const mg=G.mgr(S);const mot=1+.1*((mg.mot||1)-1);const m=p.morale==null?70:p.morale;const avg=p.rat&&p.rat.length?p.rat.reduce((a,b)=>a+b,0)/p.rat.length:6.5;
+ let d=0,dm=0;
+ if(kind==='praise'){d=avg>=6.8?5:1;dm=avg>=6.8?4:2}
+ else if(kind==='demand'){if(m>=62){d=5;dm=-2}else{d=-5;dm=-6}}
+ else if(kind==='role'){d=p.apps<=4||G.chemOf(S,p)<50?6:2;dm=2}
+ else{d=p.age>=27?4:1;dm=1;const t=S.teams.find(x=>x.id===S.user);t.pl.forEach(id=>{if(id!==pid&&S.players[id].nat===p.nat)G.chemAdd(S,S.players[id],'s',1)})}
+ d=Math.round(d*mot);G.chemAdd(S,p,'t',d);p.morale=Math.max(20,Math.min(100,m+dm));p.talkAt=S.season*100+S.round;G.xp(S,'mot',1);
+ return{ok:true,d,dm,chem:Math.round(p.chem)}};
 G.famTick=function(S){const t=S.teams.find(x=>x.id===S.user);let n=0;t.roles=t.roles||{};t.roles2=t.roles2||{};
  t.pl.forEach(id=>{const p=S.players[id];if(!p)return;p.fam=p.fam||{};const cur=new Set([t.roles[id],t.roles2[id]].filter(Boolean));
   cur.forEach(k=>{const c=G.famOf(p,k);if(c<100){p.fam[k]=Math.min(100,Math.round((c+G.famRate(S,p))*10)/10);n++}});
@@ -764,11 +819,11 @@ G.spTaker=function(side,kind,m){const attr=kind==='pen'?'pen':'set';const t=side
  return on.slice().sort((a,b)=>m.pl(b.id)[attr]-m.pl(a.id)[attr])[0]};
 // ---------- player stories (phase 2) ----------
 G.STORY=[
- {k:'playtime',when:p=>p.apps<=3&&p.ovr>=65,ar:'يشتكي من قلة اللعب',txt:'مش بيلعب كفاية وزعلان. عايز يعرف مستقبله معاك.',ch:[{ar:'وعدته بفرصة',d:{morale:8}},{ar:'قلتله اشتغل وانتظر',d:{morale:-4,mot:2}}]},
- {k:'family',when:p=>true,ar:'خبر سعيد في عيلته',txt:'اتولد له مولود. معنوياته عالية بس تركيزه مشتت شوية.',ch:[{ar:'إجازة يومين',d:{morale:7,fit:6}},{ar:'تهنئة وكمل التدريب',d:{morale:3}}]},
- {k:'media',when:p=>p.ovr>=72,ar:'تصريح في الصحافة',txt:'قال في حوار إنه يحلم بنادي أكبر.',ch:[{ar:'قعدة معاه وتهدئة',d:{morale:2,mot:3}},{ar:'غرامة وتحذير',d:{morale:-6,mot:1}}]},
- {k:'mentor',when:p=>p.age<=21&&p.pot-p.ovr>=4,ar:'موهبة محتاجة مرشد',txt:'شاب موهوب ومحتاج لاعب كبير يتعلم منه.',ch:[{ar:'ضمه لقدوة في التدريب',d:{morale:4,grow:1}},{ar:'سيبه يتعلم بنفسه',d:{morale:0}}]},
- {k:'offer',when:p=>p.ct<=2&&p.ovr>=70,ar:'وكيله بيلمح لعرض',txt:'وكيل اللاعب بيقول فيه أندية سألت عنه.',ch:[{ar:'افتح باب التجديد',d:{morale:5,renew:1}},{ar:'متجاهلش',d:{morale:-3}}]}];
+ {k:'playtime',when:p=>p.apps<=3&&p.ovr>=65,ar:'يشتكي من قلة اللعب',txt:'مش بيلعب كفاية وزعلان. عايز يعرف مستقبله معاك.',ch:[{ar:'وعدته بفرصة',d:{morale:8,chem:5}},{ar:'قلتله اشتغل وانتظر',d:{morale:-4,mot:2,chem:-4}}]},
+ {k:'family',when:p=>true,ar:'خبر سعيد في عيلته',txt:'اتولد له مولود. معنوياته عالية بس تركيزه مشتت شوية.',ch:[{ar:'إجازة يومين',d:{morale:7,fit:6,chem:3}},{ar:'تهنئة وكمل التدريب',d:{morale:3,chem:1}}]},
+ {k:'media',when:p=>p.ovr>=72,ar:'تصريح في الصحافة',txt:'قال في حوار إنه يحلم بنادي أكبر.',ch:[{ar:'قعدة معاه وتهدئة',d:{morale:2,mot:3,chem:3}},{ar:'غرامة وتحذير',d:{morale:-6,mot:1,chem:-5}}]},
+ {k:'mentor',when:p=>p.age<=21&&p.pot-p.ovr>=4,ar:'موهبة محتاجة مرشد',txt:'شاب موهوب ومحتاج لاعب كبير يتعلم منه.',ch:[{ar:'ضمه لقدوة في التدريب',d:{morale:4,grow:1,chem:5}},{ar:'سيبه يتعلم بنفسه',d:{morale:0,chem:-2}}]},
+ {k:'offer',when:p=>p.ct<=2&&p.ovr>=70,ar:'وكيله بيلمح لعرض',txt:'وكيل اللاعب بيقول فيه أندية سألت عنه.',ch:[{ar:'افتح باب التجديد',d:{morale:5,renew:1,chem:3}},{ar:'متجاهلش',d:{morale:-3,chem:-3}}]}];
 G.storyMaybe=function(S,r){
  const t=S.teams.find(x=>x.id===S.user);S.stories=S.stories||[];
  if(S.stories.filter(x=>!x.done).length>=3)return null;
@@ -785,6 +840,7 @@ G.storyChoose=function(S,id,i){
  const e=G.STORY.find(x=>x.k===st.k);const c=e.ch[i];if(!c)return{ok:false};
  const p=S.players[st.pid];st.done=true;st.choice=i;if(!p)return{ok:true};
  const d=c.d;if(d.morale)p.morale=Math.max(20,Math.min(100,(p.morale==null?70:p.morale)+d.morale));
+ if(d.chem&&p.team===S.user)G.chemAdd(S,p,'t',d.chem);
  if(d.fit)p.fit=Math.min(100,p.fit+d.fit);if(d.mot)G.xp(S,'mot',d.mot);
  if(d.grow&&p.pot>p.ovr)p.pot=Math.min(95,p.pot+1);
  return{ok:true}};
@@ -798,6 +854,7 @@ G.endRound=function(S){
 
   if(p.team===S.user&&p.inj>0&&mr()<.12*(G.fac(S).med-1))p.inj--;
  });
+ {const fxs=(S.fixtures[S.round]||[]);G.chemWeek(S,fxs.some(fx=>fx.done&&(fx.h===S.user||fx.a===S.user)))}
  // suspensions: tick only for those who didn't play? simple: every round -1 if >0 and player's team played
  S.teams.forEach(t=>{t.pl.forEach(id=>{const p=S.players[id];if(p.susp>0&&p.suspR!==S.round)p.susp--;});});
  // finance
@@ -909,6 +966,7 @@ G.completeSigning=function(S,pid,fee,offer){
   from.lineup=from.lineup.map(x=>x===pid?null:x).filter(Boolean);from.bench=from.bench.filter(x=>x!==pid);}
  t.fin.tr=Math.round((t.fin.tr-fee-sign)*1000)/1000;
  p.team=t.id;p.w=offer.wage;p.ct=offer.years;p.role=offer.role;t.pl.push(pid);
+ if(t.id===S.user){G.chemInit(S,p,true);G.chemTeammates(S,p,true);G.msg(S,{k:'chem',key:'chem'+pid+'_'+S.season+'_'+S.round,pid,go:'player',ar:['كيميستري '+p.n+': '+p.chem,p.n+' لسه جديد على الفريق. الكيميستري بتاعته '+p.chem+(G.chemCap(S,p)===0?' وأسلوبك مش مناسب ليه خالص.':' من '+G.chemCap(S,p)+'. بتزيد كل ما يلعب أكتر.')],en:['Chemistry '+p.n+': '+p.chem,p.n+' is new. Chemistry '+p.chem+' of a possible '+G.chemCap(S,p)+'. It grows as he plays.']})}
  S.log.push({k:'sign',pid,fee,round:S.round,season:S.season,from:from?from.id:null});
  G.xp(S,'neg',fee>0?6:3);G.xp(S,'scout',p.age<=21?3:1);if(p.age<=21)G.xp(S,'youth',3);
  return{ok:true}};
@@ -923,7 +981,7 @@ G.completeSale=function(S,pid,toId,fee){
  if(!G.windowOpen(S))return{ok:false,why:'window'};
  if(t.pl.length<=18)return{ok:false,why:'min'};
  t.pl=t.pl.filter(x=>x!==pid);t.lineup=t.lineup.map(x=>x===pid?null:x);t.bench=t.bench.filter(x=>x!==pid);
- to.pl.push(pid);to.fin.tr=Math.max(0,to.fin.tr-fee);p.team=toId;t.fin.tr=Math.round((t.fin.tr+fee)*1000)/1000;
+ G.chemTeammates(S,p,false);to.pl.push(pid);to.fin.tr=Math.max(0,to.fin.tr-fee);p.team=toId;t.fin.tr=Math.round((t.fin.tr+fee)*1000)/1000;
  S.log.push({k:'sell',pid,fee,round:S.round,season:S.season,to:toId});
  G.xp(S,'neg',6);if(fee>=p.v)G.xp(S,'fin',3);
  G.fixLineup=null;return{ok:true}};
@@ -1061,7 +1119,7 @@ G.loanOut=function(S,pid,toId,pct){
  if(![.5,.75,1].includes(pct))return{ok:false,why:'pct'};
  const w=G.loanWilling(S,pid,toId,pct);if(!w.ok)return w;
  ut.pl=ut.pl.filter(x=>x!==pid);ut.lineup=ut.lineup.map(x=>x===pid?null:x);ut.bench=ut.bench.filter(x=>x!==pid);
- to.pl.push(pid);p.team=toId;p.loan={from:S.user,to:toId,pct,round:S.round,season:S.season};
+ G.chemTeammates(S,p,false);to.pl.push(pid);p.team=toId;p.loan={from:S.user,to:toId,pct,round:S.round,season:S.season};
  S.log.push({k:'loan',pid,fee:0,round:S.round,season:S.season,to:toId});G.autoLineup(S,to);return{ok:true}};
 G.loanBack=function(S,p){const L=p.loan;const holder=S.teams.find(x=>x.id===p.team);const owner=S.teams.find(x=>x.id===L.from);
  if(holder){holder.pl=holder.pl.filter(x=>x!==p.id);holder.lineup=holder.lineup.map(x=>x===p.id?null:x);holder.bench=holder.bench.filter(x=>x!==p.id)}
@@ -1094,7 +1152,7 @@ G.loanIn=function(S,pid,pct){const ut=S.teams.find(x=>x.id===S.user);const p=S.p
  if(!G.loanInOffers(S).includes(pid))return{ok:false,why:'refuse'};
  const cur=ut.pl.reduce((a,id)=>{const q=S.players[id];return a+q.w*(q.loan&&q.loan.in?q.loan.pct:1)},0);if(cur+p.w*pct>ut.fin.wage+1e-9)return{ok:false,why:'wage'};
  const from=S.teams.find(x=>x.id===p.team);from.pl=from.pl.filter(x=>x!==pid);from.lineup=from.lineup.map(x=>x===pid?null:x);from.bench=from.bench.filter(x=>x!==pid);
- ut.pl.push(pid);if(ut.bench.length<9)ut.bench.push(pid);p.loan={from:from.id,to:S.user,pct,in:true,round:S.round,season:S.season};p.team=S.user;G.autoLineup(S,from);
+ ut.pl.push(pid);if(ut.bench.length<9)ut.bench.push(pid);p.loan={from:from.id,to:S.user,pct,in:true,round:S.round,season:S.season};p.team=S.user;G.chemInit(S,p,true);G.autoLineup(S,from);
  S.log.push({k:'loanin',pid,fee:0,round:S.round,season:S.season,to:S.user});return{ok:true}};
 
 // ---------- local cup (single-leg knockout, midweek before league rounds CUP.at) ----------
@@ -1488,7 +1546,7 @@ function tieFoot(t){if(!t||!(t.et||t.pen))return'';let h='';
  return`<div class="tb">${h}</div>`}
 function tieLine(t){if(!t)return'';const s=[];if(t.et)s.push((AR()?'إضافي ':'ET ')+t.et[0]+'-'+t.et[1]);if(t.pen)s.push((AR()?'ترجيح ':'Pens ')+t.pen[0]+'-'+t.pen[1]);return s.join(' · ')}
 
-const MK={board:['#2fd37f','M5 20V8l7-4 7 4v12M9 20v-6h6v6'],inj:['#e5484d','M12 5v14M5 12h14'],contract:['#f4c95d','M7 3h8l4 4v14H7zM15 3v4h4'],window:['#3cd6be','M4 8h13l-3-3M20 16H7l3 3'],form:['#8b7cff','M3 17l6-6 4 4 8-8'],money:['#f4c95d','M12 3v18M16 7c-1-1.5-2.5-2-4-2-2.2 0-4 1-4 3s2 3 4 3 4 1 4 3-1.800 3-4 3c-1.600 0-3.200-.7-4-2'],info:['#5aa9ff','M12 8h.01M11 12h1v5h1']};
+const MK={chem:['#3cd6be','M12 3l2.5 6H21l-5 4 2 7-6-4-6 4 2-7-5-4h6.5z'],board:['#2fd37f','M5 20V8l7-4 7 4v12M9 20v-6h6v6'],inj:['#e5484d','M12 5v14M5 12h14'],contract:['#f4c95d','M7 3h8l4 4v14H7zM15 3v4h4'],window:['#3cd6be','M4 8h13l-3-3M20 16H7l3 3'],form:['#8b7cff','M3 17l6-6 4 4 8-8'],money:['#f4c95d','M12 3v18M16 7c-1-1.5-2.5-2-4-2-2.2 0-4 1-4 3s2 3 4 3 4 1 4 3-1.800 3-4 3c-1.600 0-3.200-.7-4-2'],info:['#5aa9ff','M12 8h.01M11 12h1v5h1']};
 function mkIc(k){const m=MK[k]||MK.info;return`<span class="mi" style="--c:${m[0]}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${m[1]}"/></svg></span>`}
 const msgT=m=>(AR()?m.ar:m.en);
 function msgAge(m){const d=G.today(S)-m.d;return d<=0?(AR()?'النهارده':'Today'):d===1?(AR()?'إمبارح':'Yesterday'):(AR()?'من '+d+' يوم':d+' days ago')}
@@ -1699,6 +1757,15 @@ function slotPos(t,W){const f=G.slotsOf(t);const w=W||Math.min(420,(document.doc
  return P0.map(q=>[q.x/w*100,100-q.y/h*100])}
 function mapSlots(t,act,sel){const f=G.slotsOf(t);const dp=slotPos(t);return f.map((s,i)=>{const p=P(t.lineup[i]);const bad=p&&(p.inj>0||p.susp>0||G.fit(p,s[0])<.9);const out=p&&(p.inj>0||p.susp>0);return`<button class="slot ${sel&&sel.k==='s'&&sel.i===i?'sel':''} ${bad?'bad':''}" data-act="${act}" data-i="${i}" data-id="${p.id}" style="left:${dp[i][0]}%;top:${100-dp[i][1]}%"><div class="pt ${posLine(s[0])}"><i></i><bdi dir="ltr">${s[0]}</bdi></div><div class="c" style="--v:${p.ovr};--rc:${ovrHex(p.ovr)}">${p.ovr}${out?'<i class="dot"></i>':''}</div><div class="l"${pname(p).split(' ').slice(-1)[0].length>11?' style="font-size:8px"':''}>${bd(pname(p).split(' ').slice(-1)[0])}</div><div class="fb"><i style="width:${Math.round(p.fit)}%"></i></div></button>`}).join('')}
 function benchStrip(t){return`<div class="card" id="benchCard"><h4>${AR()?'البدلاء':'Bench'}<span>${t.bench.length}/9</span></h4><div class="hint" style="margin:0 0 6px">${AR()?'اضغط مطولاً على بديل واسحبه فوق لاعب على الملعب عشان يتبدلوا، أو اسحب لاعب من الملعب فوق بديل.':'Long-press a sub and drop him on a player to swap. Or drop a starter on a sub.'}</div><div class="chips" style="flex-wrap:wrap">${t.bench.map(P).map(p=>`<button class="chip bn ${p.inj>0||p.susp>0?'bad':''}" data-act="player" data-id="${p.id}" data-bid="${p.id}">${T(p.pos)} ${bd(pname(p).split(' ').slice(-1)[0])} <bdi dir="ltr">${p.ovr}</bdi>${p.inj>0||p.susp>0?'<i class="dot2"></i>':''}</button>`).join('')}</div></div>`}
+function chemCol(c){return c>=80?'#2e9d5b':c>=50?'#d9a21b':'#c94b4b'}
+function chemBar(p){const c=Math.round(G.chemOf(S,p));const cap=G.chemCap(S,p);return`<div class="famb chb" data-chem="${p.id}" style="margin-top:4px"><i style="width:${c}%;background:${chemCol(c)}"></i></div>`}
+function chemTeamCard(){const c=G.chemTeam(S);return`<div class="card" id="chemTeam"><h4>${AR()?'كيميستري الفريق':'Team chemistry'}<span><bdi dir="ltr">${c}</bdi></span></h4><div class="famb"><i style="width:${c}%;background:${chemCol(c)}"></i></div><div class="hint" style="margin-top:6px">${AR()?'الكيميستري بتطلع وتنزل طول الوقت حسب 3 حاجات: كلامك مع اللاعب، والماتشات (لعب ونتايج وأداء)، وزمايله في الفريق. بتأثر على نتايج الفريق وأداء كل لاعب. اللاعب الجديد بيبدأ بكيميستري أقل حسب أسلوبك وطبيعته.':'Chemistry keeps rising and falling with three things: your talks with the player, matches (playing time, results, form) and his teammates. It affects team results and each player\'s performance. New signings start lower depending on your style and the player.'}</div></div>`}
+function chemCardP(p){const c=Math.round(G.chemOf(S,p));const fit=G.chemCap(S,p);const cd=p.cd||{};const sg=v=>{v=Math.round(v||0);return v>0?(AR()?'زاد ':'up ')+v:v<0?(AR()?'نقص ':'down ')+Math.abs(v):'0'};const rdy=G.talkReady(S,p);
+ return`<div class="card" id="chemCard"><h4>${AR()?'الكيميستري':'Chemistry'}<span><bdi dir="ltr">${c}</bdi></span></h4>${chemBar(p)}
+ <div class="kv"><span>${AR()?'مناسب لأسلوبك':'Suits your style'}</span><b><bdi dir="ltr">${fit}</bdi>${fit===0?(AR()?' (مش مناسب خالص)':' (does not suit)'):''}</b></div>
+ <div class="hint" style="margin:6px 0">${AR()?'بتتغير كل ما يلعب أو تتكلم معاه أو يتغير زمايله. من آخر تنبيه:':'It moves as he plays, as you talk to him and as his teammates change. Since the last notice:'} ${AR()?'ماتشات':'matches'} ${sg(cd.m)} · ${AR()?'كلامك':'talks'} ${sg(cd.t)} · ${AR()?'زمايله':'teammates'} ${sg(cd.s)}</div>
+ <div class="chips" id="talkRow" style="flex-wrap:wrap">${Object.keys(G.TALKS).map(k=>`<button class="chip" data-act="ptalk" data-id="${p.id}" data-k="${k}" ${rdy?'':'disabled'}>${G.TALKS[k][AR()?'ar':'en']}</button>`).join('')}</div>
+ <div class="hint" style="margin-top:4px">${rdy?(AR()?'كلمه مرة كل 3 جولات. الكلام الغلط في الوقت الغلط بيبوظ الكيميستري.':'One talk every 3 rounds. The wrong talk at the wrong time hurts.'):(AR()?'كلمته من شوية، استنى كام جولة.':'You talked to him recently, wait a few rounds.')}</div></div>`}
 function squadV(){
  const t=ut();const pos=ui.tab.squadPos||'';
  const pl=t.pl.map(P).filter(p=>!pos||p.pos===pos).sort((a,b)=>{const k=ui.tab.squadSort||'ovr';return k==='age'?a.age-b.age:(b[k]-a[k])||b.ovr-a.ovr});
@@ -1709,8 +1776,8 @@ const lns=G.loans(S);const lin=G.loansIn(S);const ADV={new:['لسه بدري ع�
  const loanCard=lns.length?`<div class="card" id="loanCard"><h4>${AR()?'معارين':'On loan'}<span>${lns.length}</span></h4>${lns.map(p=>{const tm=S.teams.find(x=>x.id===p.team);const ad=G.loanAdvice(S,p.id);const win=G.windowOpen(S);const wnt=S.round>=19&&S.round<=22;return`<div class="row" data-loan="${p.id}" style="flex-wrap:wrap"><div style="flex:1;min-width:200px"><div class="nm">${nm(p)}</div><div class="mt">${tm.name} · ${ovrB(p)} · ${AR()?'لعب':'Apps'} <bdi dir="ltr">${p.apps}</bdi> · ${AR()?'أهداف':'G'} <bdi dir="ltr">${p.goals}</bdi> · <bdi dir="ltr">${p.mins}'</bdi> · ${AR()?'النادي المستعير بيدفع':'Borrower pays'} <bdi dir="ltr">${Math.round(p.loan.pct*100)}%</bdi>${p.loan.extDone?` · ${AR()?'ممددة':'extended'}`:''}</div><div class="mt" data-adv="${p.id}">${ADV[ad.k][AR()?0:1]} · ${REC[ad.rec][AR()?0:1]}</div></div>${win?`<button class="btn" data-act="recall" data-id="${p.id}">${AR()?'استدعاء':'Recall'} · ${money(G.recallFee(S,p.id))}</button>`:''}${wnt&&!p.loan.ext&&!p.loan.extDone?`<button class="btn" data-act="lext" data-id="${p.id}">${AR()?'مدد موسم':'Extend'}</button>`:''}</div>`}).join('')}<div class="hint">${AR()?'بيرجعوا لك نهاية الموسم. الاستدعاء في الانتقالات بس وفيه غرامة (5% من قيمته) من ميزانية الانتقالات. التمديد في الانتقالات الشتوية بس، واللاعب لازم يكون لعب 600 دقيقة والنادي يوافق. اللي يلعب 900 دقيقة بيتطور أحسن.':'They return at season end. Recall: transfer windows only, costs 5% of value from the transfer budget. Extension: winter window only, needs 600+ minutes and club consent. 900+ minutes boosts growth.'}</div></div>`:'';
  const inCard=lin.length?`<div class="card" id="loanInCard"><h4>${AR()?'مستعارين عندك':'Borrowed players'}<span>${lin.length}</span></h4>${lin.map(p=>{const ow=S.teams.find(x=>x.id===p.loan.from);return`<div class="row" data-loanin="${p.id}"><div style="flex:1"><div class="nm">${nm(p)}</div><div class="mt">${ow.name} · ${ovrB(p)} · ${AR()?'بتدفع':'You pay'} <bdi dir="ltr">${Math.round(p.loan.pct*100)}%</bdi></div></div></div>`}).join('')}<div class="hint">${AR()?'بيرجعوا لناديهم نهاية الموسم.':'They return to their club at season end.'}</div></div>`:'';
  const exp=t.pl.map(P).filter(p=>p.ct<=1&&!p.loan).sort((x,y)=>y.ovr-x.ovr);
- const estN=S.packInfo&&S.packInfo.est?`<div class="hint" id="estNote" style="margin:4px 0">${AR()?'التقييمات تقديرية (محسوبة من بيانات مفتوحة، مش تقييمات رسمية).':'Ratings are estimates (computed from open data), not official.'}</div>`:'';return`<div class="pg">${tog}${estN}${mapCard}${loanCard}${inCard}${exp.length?`<div class="card" id="expCard"><h4>${AR()?'عقود بتنتهي':'Expiring contracts'}<span>${exp.length}</span></h4>${exp.map(p=>`<div class="row"><div data-act="player" data-id="${p.id}" style="flex:1"><div class="nm">${nm(p)}</div><div class="mt">${posT(p.pos)} · ${ovrB(p)} · ${money(p.w)}</div></div><button class="btn p" data-act="renew" data-id="${p.id}">${AR()?'جدد':'Renew'}</button></div>`).join('')}</div>`:''}<div class="fl">${selB('squadPos',[['',T('all')],...G.POS.map(x=>[x,T(x)])],pos)}${selB('squadSort',[['ovr',AR()?'ترتيب: التقييم':'Sort: rating'],['age',AR()?'ترتيب: السن':'Sort: age'],['pot',AR()?'ترتيب: الإمكانية':'Sort: potential'],['v',AR()?'ترتيب: القيمة':'Sort: value']],ui.tab.squadSort||'ovr')}</div>
- <div class="card">${pl.map(p=>`<div class="row" data-act="player" data-id="${p.id}">${posT(p.pos)}<div><div class="nm">${nm(p)}</div><div class="mt">${p.age} · ${T('fit')} ${Math.round(p.fit)}% · ${p.goals}G ${p.ast}A</div></div><div class="rt" style="margin-inline-start:auto;display:flex;gap:6px;align-items:center">${potRing(p)}${ovrB(p)}<div>${status(p)}</div></div></div>`).join('')}</div></div>`}
+ const estN=S.packInfo&&S.packInfo.est?`<div class="hint" id="estNote" style="margin:4px 0">${AR()?'التقييمات تقديرية (محسوبة من بيانات مفتوحة، مش تقييمات رسمية).':'Ratings are estimates (computed from open data), not official.'}</div>`:'';return`<div class="pg">${tog}${estN}${chemTeamCard()}${mapCard}${loanCard}${inCard}${exp.length?`<div class="card" id="expCard"><h4>${AR()?'عقود بتنتهي':'Expiring contracts'}<span>${exp.length}</span></h4>${exp.map(p=>`<div class="row"><div data-act="player" data-id="${p.id}" style="flex:1"><div class="nm">${nm(p)}</div><div class="mt">${posT(p.pos)} · ${ovrB(p)} · ${money(p.w)}</div></div><button class="btn p" data-act="renew" data-id="${p.id}">${AR()?'جدد':'Renew'}</button></div>`).join('')}</div>`:''}<div class="fl">${selB('squadPos',[['',T('all')],...G.POS.map(x=>[x,T(x)])],pos)}${selB('squadSort',[['ovr',AR()?'ترتيب: التقييم':'Sort: rating'],['age',AR()?'ترتيب: السن':'Sort: age'],['pot',AR()?'ترتيب: الإمكانية':'Sort: potential'],['v',AR()?'ترتيب: القيمة':'Sort: value']],ui.tab.squadSort||'ovr')}</div>
+ <div class="card">${pl.map(p=>`<div class="row" data-act="player" data-id="${p.id}">${posT(p.pos)}<div><div class="nm">${nm(p)}</div><div class="mt">${p.age} · ${T('fit')} ${Math.round(p.fit)}% · ${p.goals}G ${p.ast}A</div><div class="mt chl" style="white-space:nowrap;color:${chemCol(G.chemOf(S,p))}">${AR()?'كيميستري':'Chem'} <bdi dir="ltr">${Math.round(G.chemOf(S,p))}</bdi></div></div><div class="rt" style="margin-inline-start:auto;display:flex;gap:6px;align-items:center">${potRing(p)}${ovrB(p)}<div>${status(p)}</div></div></div>`).join('')}</div></div>`}
 function playerV(){
  const p=P(ui.p.id);const mine=p.team===S.user;const tm_=p.team?team(p.team):null;
  const attrs=p.pos==='GK'?[['gk',p.gk],['pass',p.pass],['phys',p.phys]]:[['shoot',p.shoot],['pass',p.pass],['def',p.def],['pace',p.pace],['phys',p.phys]];
@@ -1719,6 +1786,7 @@ function playerV(){
  <div class="kv"><span>${AR()?'الإمكانية القصوى':'POT'}</span><b id="potVal">${potTxt(p)}</b></div><div class="kv"><span>${T('value')}</span><b>${money(p.v)}</b></div><div class="kv"><span>${T('wageY')}</span><b>${money(p.w)}</b></div><div class="kv"><span>${T('contract')}</span><b>${p.ct} ${T('yrs')}</b></div>
  <div class="kv"><span>${T('apps')} / ${T('goals')} / ${T('ast')}</span><b>${p.apps} / ${p.goals} / ${p.ast}</b></div><div class="kv"><span>${T('rating')}</span><b>${avgR(p)}</b></div><div class="kv"><span>${T('fit')}</span><b>${Math.round(p.fit)}%</b></div>${p.inj>0||p.susp>0?`<div class="kv"><span></span>${status(p)}</div>`:''}</div>
  <div class="card"><h4>${AR()?'المهارات':'Attributes'}</h4>${attrs.map(a=>`<div class="kv"><span>${AR()?({gk:'حراسة',shoot:'تسديد',pass:'تمرير',def:'دفاع',pace:'سرعة',phys:'قوة'})[a[0]]:a[0].toUpperCase()}</span><b>${a[1]}</b></div><div class="bar"><i style="width:${a[1]}%"></i></div>`).join('')}</div>
+${mine?chemCardP(p):''}
  ${mine?`<div class="card" id="roleCard">${['ip','oop'].map(ph=>{const sl=ph==='ip'?(ut().roles||{}):(ut().roles2||{});const ck=sl[p.id];const fm=ck?G.famOf(p,ck):0;const wk=!ck||fm>=100?0:Math.ceil((100-fm)/G.famRate(S,p));
  const ks=Object.keys(G.ROLES).filter(k=>{const R=G.ROLES[k];return R.pos.includes(p.pos)&&(R.ph==='both'||R.ph===ph)});
  return`<div class="rslot" data-ph="${ph}"><h4>${ph==='ip'?(AR()?'دوره بالكورة':'With the ball'):(AR()?'دوره من غير كورة':'Without the ball')}</h4>${ck?`<div class="famrow"><b>${G.ROLES[ck].ar}</b> <span class="mut">${AR()?'الإلمام':'Familiarity'}</span> <bdi dir="ltr">${Math.round(fm)}%</bdi><div class="famb"><i style="width:${fm}%"></i></div><div class="mut sm">${fm>=100?(AR()?'متدرب بالكامل':'Fully trained'):(AR()?'أداؤه أقل لحد ما يتدرب. باقي تقريبا '+wk+' أسبوع':'Plays worse until trained. About '+wk+' weeks left')}</div></div>`:''}<div class="chips"><button class="chip ${!ck?'on':''}" data-act="prole" data-id="${p.id}" data-ph="${ph}" data-r="">${AR()?'عادي':'Standard'}</button>${ks.map(k=>`<button class="chip ${ck===k?'on':''}" data-act="prole" data-id="${p.id}" data-ph="${ph}" data-r="${k}">${G.ROLES[k].ar} <bdi dir="ltr">${Math.round(G.famOf(p,k))}%</bdi></button>`).join('')}</div></div>`}).join('')}</div><button class="btn p w" data-act="renew" data-id="${p.id}">${AR()?'جدد العقد':'Renew contract'}</button><div class="sp"></div><button class="btn w" data-act="loanto" data-id="${p.id}">${AR()?'أعِر اللاعب':'Loan out'}</button><div class="sp"></div><button class="btn d w" data-act="sell" data-id="${p.id}">${T('sell')}</button>`:`${scoutBox(p)}<div class="sp"></div><button class="btn p w" data-act="bid" data-id="${p.id}">${T('bid')}</button>${p.team&&G.loanInOffers(S).includes(p.id)?`<div class="sp"></div><button class="btn w" id="loanInBtn" data-act="loaninto" data-id="${p.id}">${AR()?'استعارة':'Borrow'}</button>`:''}`}</div>`}
@@ -2067,6 +2135,7 @@ document.addEventListener('click',e=>{
   case'msgopen':{const id=+d.id;G.inboxRead(S,id);if(ui.screen==='inbox'){ui.p.open=ui.p.open===id?null:id;render()}else go('inbox',{open:id});autosave();break}
   case'msgall':G.inboxReadAll(S);autosave();render();break;
   case'msggo':{const m=G.inbox(S).find(x=>x.id===+d.id);if(m){if(m.go==='player'&&m.pid&&S.players[m.pid])go('player',{id:m.pid});else go(m.go==='player'?'squad':m.go)}break}
+  case'ptalk':{const r=G.talk(S,d.id,d.k);if(r.ok){toast((AR()?'الكيميستري بقت ':'Chemistry now ')+r.chem+(AR()?' (':' (')+(r.d>=0?'زيادة ':'نقص ').slice(0,AR()?99:0)+Math.abs(r.d)+')');save(false)}render();break}
   case'tab':ui.tab[d.k]=d.v;if(d.k==='table')ui.p.round=undefined;render();break;
   case'rnd':{const r=(ui.p.round!=null?ui.p.round:Math.min(S.round,S.fixtures.length-1))+ +d.d;ui.p.round=Math.max(0,Math.min(S.fixtures.length-1,r));render();break}
   case'player':go('player',{id:d.id});break;
