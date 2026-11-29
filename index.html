@@ -219,6 +219,28 @@ select{appearance:none;-webkit-appearance:none;background-image:url("data:image/
 .toast.tw{padding:8px 10px;min-width:210px;text-align:start}
 .toast.tw .tb{margin-top:6px;border-radius:8px;border-top:0;background:rgba(0,0,0,.25)}
 .pk i.n{background:transparent;border:1px solid #3d4d5b;box-shadow:none;width:6px;height:6px}
+
+.mrow{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-top:1px solid rgba(255,255,255,.06);cursor:pointer}
+.mrow:first-of-type{border-top:0}
+.mrow .mi{flex:none;width:30px;height:30px;border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--c);background:color-mix(in srgb,var(--c) 16%,transparent)}
+.mrow .mt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.mrow .mt b{font-size:13px;font-weight:600;color:var(--mut)}
+.mrow.un .mt b{color:#fff;font-weight:800}
+.mrow.un{border-inline-start:3px solid var(--teal)}
+.mrow small{font-size:10px;color:var(--mut)}
+.mrow p{margin:6px 0 8px;font-size:12px;line-height:1.8;color:#cfd8e0}
+.mrow.op{background:rgba(255,255,255,.03)}
+.ub{background:#e5484d;color:#fff;font-style:normal;font-size:10px;border-radius:9px;padding:0 6px;margin-inline-start:6px;font-weight:800}
+
+.skhead{display:flex;gap:10px;margin:8px 0}.skhead div{flex:1;background:rgba(255,255,255,.04);border-radius:12px;padding:8px;text-align:center}.skhead b{display:block;font-size:22px;color:var(--gold)}.skhead small{font-size:10px;color:var(--mut)}
+.skc .skr{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.skc .ski{width:40px;height:40px;border-radius:13px;display:flex;align-items:center;justify-content:center;color:var(--teal);background:rgba(60,214,190,.12);flex:none}
+.skc .skt{flex:1;display:flex;flex-direction:column;gap:5px}.skc .skt b{font-size:14px}
+.pips{display:flex;gap:4px}.pips i{width:22px;height:6px;border-radius:3px;background:#2a3846}.pips i.on{background:linear-gradient(90deg,#2fd37f,#3cd6be);box-shadow:0 0 6px rgba(47,211,127,.4)}
+.sklv{font-weight:800;font-size:15px;color:#fff}
+.ske{margin:2px 0}.ske b{color:#cfd8e0}
+.skc.lk{opacity:.8;border-style:dashed}.skl{font-size:11px;color:#f4c95d;margin:6px 0;padding:5px 8px;border-radius:8px;background:rgba(244,201,93,.08)}
+.skc .btn[disabled]{opacity:.45}
 </style></head><body><div id="root"></div><script>/* Football manager engine (pure logic, no DOM). Original code. */
 (function(root){
 'use strict';
@@ -525,7 +547,8 @@ MP.stepMin=function(){
  // injuries
  SIDE.forEach(s=>{const sd=m.sides[s];const lam=.0011*(1+.05*(sd.tac.press-2));
   if(r()<lam){const c=sd.on.filter(x=>!x.off);const x=pick(r,c);const days=Math.round(clamp(Math.exp(r()*4.3)+2,3,80));
-   const p=m.pl(x.id);p.injNow=days;x.off=true;x.inj=true;evs.push({min,type:'injury',team:s,pid:x.id,days});sd.injOff.push(x.id)}});
+   const p=m.pl(x.id);p.injNow=days;x.off=true;x.inj=true;evs.push({min,type:'injury',team:s,pid:x.id,days});sd.injOff.push(x.id);
+   if(sd.team===m.S.user&&G.msg){const wk=Math.max(1,Math.round(days/7*(1-.08*(G.mgr(m.S).med-1))));p.ibI=1;G.msg(m.S,{k:'inj',pid:x.id,go:'player',ar:['إصابة في الماتش: '+p.n,p.n+' اتصاب في الدقيقة '+min+' وهيغيب حوالي '+wk+' جولة. شوف البديل في التشكيلة.'],en:['Injured in the match: '+p.n,p.n+' went down in minute '+min+' and is out for about '+wk+' rounds. Check your replacement.']})}}});
  // fatigue
  SIDE.forEach(s=>{const sd=m.sides[s];const pr=sd.tac.press;sd.on.forEach(x=>{if(x.off)return;const p=m.pl(x.id);
   const tk=G.tacTire(m.S,sd,p,x.pos);
@@ -785,7 +808,7 @@ G.endRound=function(S){
   if(t.id===S.user)G.loans(S).forEach(p=>{t.fin.cash=Math.round((t.fin.cash-p.w*(1-p.loan.pct)/38)*1000)/1000});
  const before=t.fin.cash;t.fin.cash=Math.round((t.fin.cash+(gate*.1*(t.id===S.user?G.facGate(S):1)+tv)*fk-wages+(t.id===S.user?G.facWeekly(S,!!fx):0))*1000)/1000;if(t.id===S.user&&t.fin.cash>before)G.xp(S,'fin',1)});
  G.fanTick(S);
- G.famTick(S);G.storyMaybe(S,G.rng((S.seed+S.season*131+S.round*7)>>>0));S.round++;S.day=G.afterRoundDay(S);S.dayS=S.season;G.cupAuto(S);if(G.euAuto)G.euAuto(S);
+ G.famTick(S);G.storyMaybe(S,G.rng((S.seed+S.season*131+S.round*7)>>>0));S.round++;S.day=G.afterRoundDay(S);S.dayS=S.season;G.cupAuto(S);if(G.euAuto)G.euAuto(S);G.inboxTick(S);
 };
 G.seasonOver=function(S){return S.round>=S.fixtures.length};
 // ---- calendar ----
@@ -912,10 +935,14 @@ G.userMgrOf=function(S,teamId){return teamId===S.user?G.mgr(S):null};
 G.mgrK=function(S){const m=G.mgr(S);return Math.max(.85,Math.min(1.1,1-(m.neg-2)*.025-(m.rep-30)*.0007))};
 G.xpNeed=function(l){return 25+15*l};
 G.xp=function(S,k,n){const m=G.mgr(S);if(!m.xp)m.xp={};m.xp[k]=(m.xp[k]||0)+n;let up=0;while(m[k]<5&&m.xp[k]>=G.xpNeed(m[k])){m.xp[k]-=G.xpNeed(m[k]);m[k]++;up++}if(m[k]>=5)m.xp[k]=0;if(up){(m.ups=m.ups||[]).push({k,l:m[k],season:S.season,round:S.round})}return up};
-G.mgrUpgrade=function(S,k){const m=G.mgr(S);if(G.SKILLS.indexOf(k)<0||m.pts<1||m[k]>=5)return{ok:false};m.pts--;m[k]++;return{ok:true}};
+// advanced skills need a basic one first (only for spending points; XP growth is never blocked)
+G.SKILL_REQ={fin:['neg',2],youth:['train',2],vet:['med',2]};
+G.skillLock=function(S,k){const r=G.SKILL_REQ[k];if(!r)return null;const m=G.mgr(S);return m[r[0]]>=r[1]?null:r};
+G.mgrUpgrade=function(S,k){const m=G.mgr(S);if(G.SKILLS.indexOf(k)<0||m.pts<1||m[k]>=5)return{ok:false};if(G.skillLock(S,k))return{ok:false,why:'lock'};m.pts--;m[k]++;return{ok:true}};
 G.endSeason=function(S){
  const r=G.rng((S.seed+S.season*101)>>>0);
  const st=G.standings(S);
+ {const pos=st.findIndex(x=>x.id===S.user)+1;G.msg(S,{k:'board',key:'end'+S.season,go:'table',ar:['نهاية الموسم '+S.season+': المركز '+pos,'الموسم خلص. أنهيت الدوري في المركز '+pos+' من '+st.length+'. الإدارة هتحدد الهدف الجديد مع بداية الموسم.'],en:['Season '+S.season+' over: finished '+pos,'You finished '+pos+' of '+st.length+'. The board sets a new target next season.']})}
  {const m=G.mgr(S);const pos=st.findIndex(x=>x.id===S.user)+1;m.rep=Math.max(0,Math.min(100,m.rep+(pos<=1?8:pos<=3?4:pos<=10?1:pos>=16?-3:0)));m.pts+=pos<=3?2:1}
  Object.values(S.players).forEach(p=>{
   p.age++;
@@ -1366,6 +1393,39 @@ G.euFatigue=function(S,fx,ids){const tr=(fx.h!==S.user&&!fx.neutral)?4:0,load=5;
  t.lineup.forEach(id=>{const p=S.players[id];if(p)p.fit=Math.max(30,p.fit-tr-load)});
  return{travel:tr,load,tired:t.lineup.filter(id=>S.players[id]&&S.players[id].fit<70).length}};
 
+// ---- inbox (messages to the manager) ----
+// each message: {id,k:kind,key,ar:[title,body],en:[title,body],pid?,go?,season,round,d:day,r:read}
+G.inbox=function(S){return S.inbox||(S.inbox=[])};
+G.msg=function(S,m){const ib=G.inbox(S);if(m.key&&ib.some(x=>x.key===m.key))return false;
+ ib.unshift({id:S.nextMsg=(S.nextMsg||0)+1,k:m.k,key:m.key||null,ar:m.ar,en:m.en,pid:m.pid||null,go:m.go||null,season:S.season,round:S.round,d:G.today(S),r:0});
+ if(ib.length>150)ib.length=150;return true};
+G.inboxUnread=function(S){return G.inbox(S).filter(x=>!x.r).length};
+G.inboxRead=function(S,id){const m=G.inbox(S).find(x=>x.id===id);if(m)m.r=1};
+G.inboxReadAll=function(S){G.inbox(S).forEach(x=>x.r=1)};
+G.inboxTick=function(S){const t=S.teams.find(x=>x.id===S.user);if(!t||!S.fixtures.length)return;const E=G.inbox(S);const se=S.season;
+ // board target, once per season
+ {const rank=S.teams.map(x=>({id:x.id,o:G.teamOvr(S,x)})).sort((a,b)=>b.o-a.o).findIndex(x=>x.id===S.user)+1;const n=S.teams.length;
+  const tg=rank<=1?1:rank<=3?3:rank<=Math.ceil(n/3)?Math.ceil(n/3):rank<=Math.ceil(n*.6)?Math.ceil(n*.6):n-3;
+  G.msg(S,{k:'board',key:'board'+se,go:'table',ar:['الإدارة: هدف الموسم '+se+'/'+(se+1),'فريقك مصنف رقم '+rank+' من '+n+' في القوة. الإدارة عاوزاك تنهي الموسم في المركز '+tg+' أو أعلى. الدوري كمان فيه الكأس والمسابقات الأوروبية لو اتأهلت.'],en:['Board: season '+se+'/'+(se+1)+' target','Your squad is ranked '+rank+' of '+n+' by strength. The board wants a finish of '+tg+' or better, plus the cup and any European run.']})}
+ if(S.eu){const e=G.eu?G.eu(S):null;if(e&&e.user)G.msg(S,{k:'info',key:'eu'+se,go:'euro',ar:['أوروبا: انت مشارك في '+G.EU_NAME[e.user][0],'اتأهلت للموسم ده. مرحلة الدوري 8 ماتشات والقرعة اتعملت. الماتشات الأوروبية قبل الدوري بـ4 أيام، فاستعد للتدوير.'],en:['Europe: you are in the '+G.EU_NAME[e.user][1],'You qualified this season: 8 league-phase games. European games are 4 days before the league, so plan rotation.']})}
+ t.pl.forEach(id=>{const p=S.players[id];if(!p)return;
+  if(p.inj>0&&!p.ibI){p.ibI=1;G.msg(S,{k:'inj',pid:id,go:'player',ar:['إصابة: '+p.n,p.n+' اتصاب وهيغيب حوالي '+p.inj+' جولة. شوف البديل في التشكيلة.'],en:['Injury: '+p.n,p.n+' is injured for about '+p.inj+' rounds. Check your replacement.']})}
+  if(!(p.inj>0))p.ibI=0;
+  if(p.susp>0&&!p.ibS){p.ibS=1;G.msg(S,{k:'inj',pid:id,go:'player',ar:['إيقاف: '+p.n,p.n+' موقوف '+p.susp+' ماتش.'],en:['Suspension: '+p.n,p.n+' is banned for '+p.susp+' match(es).']})}
+  if(!(p.susp>0))p.ibS=0;
+  });
+ {const ex=t.pl.map(id=>S.players[id]).filter(p=>p&&p.ct<=1&&!p.loan);if(ex.length&&S.round>=14&&S.round<=36){const nm=ex.slice(0,5).map(p=>p.n).join('، '),more=ex.length>5?ex.length-5:0;G.msg(S,{k:'contract',key:'ct'+se,go:'squad',ar:['عقود بتنتهي ('+ex.length+')',nm+(more?' و'+more+' كمان':'')+'. جدد العقود قبل ما يمشوا أحرار. القايمة كمان أول شاشة التشكيلة.'],en:['Contracts expiring ('+ex.length+')',ex.slice(0,5).map(p=>p.n).join(', ')+(more?' and '+more+' more':'')+'. Renew before they leave for free. The list is also at the top of Squad.']})}}
+ // transfer window
+ {const w=G.windowInfo(S);if(w.open&&w.daysLeft<=7)G.msg(S,{k:'window',key:'wc'+w.k+se,go:'transfers',ar:['الانتقالات هتقفل بعد '+w.daysLeft+' يوم','لو عاوز تشتري أو تبيع أو تعير لاعب، دي آخر أيام الفترة.'],en:['Window closes in '+w.daysLeft+' days','Last days to buy, sell or loan a player.']})}
+ // form
+ {const rs=S.results.filter(r=>r.h===S.user||r.a===S.user).slice(-5).map(r=>{const m=r.h===S.user?r.hg-r.ag:r.ag-r.hg;return m>0?'W':m<0?'L':'D'}).join('');
+  const rd=S.round;if(rs.length>=3&&rs.slice(-3)==='LLL')G.msg(S,{k:'form',key:'lll'+se+'_'+rd,go:'tactics',ar:['سلسلة هزايم','3 هزايم ورا بعض. الجمهور قلقان والإدارة بتتابع. راجع التكتيك واللياقة.'],en:['Losing run','Three defeats in a row. Fans are worried. Review tactics and fitness.']});
+  if(rs.length>=5&&rs==='WWWWW')G.msg(S,{k:'form',key:'www'+se+'_'+rd,ar:['5 انتصارات ورا بعض','الفريق في أحسن حالاته. الإدارة والجمهور مبسوطين.'],en:['Five wins in a row','The team is flying. Board and fans are happy.']})}
+ // tired starters
+ {const tr=t.lineup.filter(id=>S.players[id]&&S.players[id].fit<70).length;if(tr>=4)G.msg(S,{k:'info',key:'tired'+se+'_'+S.round,go:'tactics',ar:['لاعيبة تعبانين',tr+' من الأساسيين لياقتهم تحت 70%. فكر في التدوير.'],en:['Tired players',tr+' starters are under 70% fitness. Consider rotating.']})}
+ // wage bill
+ {const w=t.pl.reduce((s,id)=>s+S.players[id].w,0);const f=t.fin&&t.fin.wage?w/t.fin.wage:0;if(f>.95)G.msg(S,{k:'money',key:'wage'+se,go:'finance',ar:['الأجور عالية','فاتورة الأجور قربت من حد الأجور في ميزانية النادي. جدد العقود بحذر.'],en:['Wage bill is high','Wages are close to the club limit. Be careful with renewals.']})}};
+
 if(typeof module!=='undefined')module.exports=G;else root.G=G;
 })(typeof window!=='undefined'?window:globalThis);
 </script><script>(function(){var ok=true,mem={};try{localStorage.setItem('__t','1');localStorage.removeItem('__t')}catch(e){ok=false}
@@ -1382,7 +1442,7 @@ ar:{home:'الرئيسية',squad:'التشكيلة',tactics:'التكتيك',ta
  m5:['دفاعي جدا','دفاعي','متوازن','هجومي','هجومي جدا'],p5:['منخفض','خفيف','متوسط','عالي','شديد'],l3:['منخفض','متوسط','عالي'],
  inj:'مصاب',susp:'موقوف',fit:'لياقة',value:'القيمة',contract:'العقد',yrs:'سنين',wageY:'الأجر/سنة',goals:'أهداف',ast:'تمريرات حاسمة',apps:'مشاركات',rating:'تقييم',
  ko:'ابدأ',pause:'وقف',resume:'كمل',subs:'تبديل',tac:'تكتيك',ht:'استراحة بين الشوطين',ft:'نهاية الماتش',cont:'كمل',stats:'إحصائيات',poss:'استحواذ',shots:'تسديدات',sot:'على المرمى',corners:'ركنيات',fouls:'أخطاء',yc:'كروت صفرا',rc:'حمرا',
- pts:'نقاط',calendar:'التقويم',pl:'لعب',w:'ف',d:'ت',l:'خ',gd:'فرق',sell:'اعرض للبيع',bid:'قدّم عرض',search:'بحث',all:'الكل',free:'حر',maxv:'أقصى قيمة',minovr:'أقل تقييم',maxage:'أقصى عمر',shortlist:'المتابعة',window:'فترة الانتقالات',
+ pts:'نقاط',calendar:'التقويم',inbox:'الوارد',skills:'شجرة المهارات',pl:'لعب',w:'ف',d:'ت',l:'خ',gd:'فرق',sell:'اعرض للبيع',bid:'قدّم عرض',search:'بحث',all:'الكل',free:'حر',maxv:'أقصى قيمة',minovr:'أقل تقييم',maxage:'أقصى عمر',shortlist:'المتابعة',window:'فترة الانتقالات',
  open:'مفتوحة',closed:'مقفولة',endseason:'نهاية الموسم',newseason:'الموسم الجديد',squadSize:'عدد اللاعيبة',cup:'الكأس',euro:'أوروبا'},
 en:{home:'Home',squad:'Squad',tactics:'Tactics',table:'Table',transfers:'Transfers',finance:'Finance',settings:'Settings',save:'Save',match:'Match',next:'Next match',play:'Play match',round:'Round',home_:'Home',away_:'Away',league:'League',budget:'Transfer budget',wage:'Wage budget',news:'Latest results',
  GK:'GK',CB:'CB',LB:'LB',RB:'RB',DM:'DM',CM:'CM',AM:'AM',LW:'LW',RW:'RW',ST:'ST',
@@ -1391,7 +1451,7 @@ en:{home:'Home',squad:'Squad',tactics:'Tactics',table:'Table',transfers:'Transfe
  m5:['Very defensive','Defensive','Balanced','Attacking','Very attacking'],p5:['Low','Light','Medium','High','Extreme'],l3:['Deep','Standard','High'],
  inj:'Injured',susp:'Suspended',fit:'Fitness',value:'Value',contract:'Contract',yrs:'yrs',wageY:'Wage/yr',goals:'Goals',ast:'Assists',apps:'Apps',rating:'Rating',
  ko:'Kick off',pause:'Pause',resume:'Resume',subs:'Subs',tac:'Tactics',ht:'Half time',ft:'Full time',cont:'Continue',stats:'Stats',poss:'Possession',shots:'Shots',sot:'On target',corners:'Corners',fouls:'Fouls',yc:'Yellows',rc:'Reds',
- pts:'Pts',calendar:'Calendar',pl:'P',w:'W',d:'D',l:'L',gd:'GD',sell:'List for sale',bid:'Make offer',search:'Search',all:'All',free:'Free',maxv:'Max value',minovr:'Min rating',maxage:'Max age',shortlist:'Shortlist',window:'Transfer window',
+ pts:'Pts',calendar:'Calendar',inbox:'Inbox',skills:'Skill tree',pl:'P',w:'W',d:'D',l:'L',gd:'GD',sell:'List for sale',bid:'Make offer',search:'Search',all:'All',free:'Free',maxv:'Max value',minovr:'Min rating',maxage:'Max age',shortlist:'Shortlist',window:'Transfer window',
  open:'Open',closed:'Closed',endseason:'Season over',newseason:'New season',squadSize:'Squad size',cup:'Cup',euro:'Europe'}};
 let S=null;
 let ui={screen:'home',p:{},drawer:false,sheet:null,filt:{pos:'',q:'',minOvr:0,maxAge:45,maxV:999,sort:'ovr',fa:false},tab:{}};
@@ -1413,7 +1473,7 @@ const posLine=p=>p==='GK'?'g':/^(CB|LB|RB)$/.test(p)?'d':/^(DM|CM|AM)$/.test(p)?
 const posT=p=>`<span class="pos pc ${posLine(p)}"><i></i><bdi dir="ltr">${p}</bdi></span>`;
 const ovrHex=o=>o>=80?'#2fd37f':o>=72?'#9be34a':o>=65?'#f4c95d':o>=58?'#f08a3c':'#ef5b5b';
 const AR=()=>L()==='ar';
-const IC={euro:'<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>',home:'<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',squad:'<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14c3 0 5 2 5 5"/>',tactics:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h18"/><circle cx="12" cy="12" r="3"/>',table:'<path d="M4 6h16M4 12h16M4 18h16"/><path d="M8 4v16" opacity=".4"/>',transfers:'<path d="M4 8h14l-3-3M20 16H6l3 3"/>',finance:'<circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5c0-1.2 1.2-2 2.5-2s2.5.8 2.5 2-1 1.7-2.5 2-2.5.8-2.5 2 1.2 2 2.5 2 2.5-.8 2.5-2"/>',cup:'<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3M12 14v4M8 20h8"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'};
+const IC={inbox:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',euro:'<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>',home:'<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',squad:'<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14c3 0 5 2 5 5"/>',tactics:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h18"/><circle cx="12" cy="12" r="3"/>',table:'<path d="M4 6h16M4 12h16M4 18h16"/><path d="M8 4v16" opacity=".4"/>',transfers:'<path d="M4 8h14l-3-3M20 16H6l3 3"/>',finance:'<circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5c0-1.2 1.2-2 2.5-2s2.5.8 2.5 2-1 1.7-2.5 2-2.5.8-2.5 2 1.2 2 2.5 2 2.5-.8 2.5-2"/>',cup:'<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3M12 14v4M8 20h8"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'};
 const icon=k=>`<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${IC[k]||''}</svg>`;
 function gauge(pct,label,val,col){pct=Math.max(0,Math.min(100,pct));const r=34,c=Math.PI*r,d=c*pct/100;return`<div class="gg"><svg viewBox="0 0 84 50" width="100%"><path d="M8 44A34 34 0 0 1 76 44" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="8" stroke-linecap="round"/><path d="M8 44A34 34 0 0 1 76 44" fill="none" stroke="${col||'#3cd6be'}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${d} ${c}"/></svg><div class="gv">${val}</div><div class="gl">${label}</div></div>`}
 function potRing(p){const r=G.scoutReport(S,p.id);if(!r)return`<span class="pot" style="--v:0">?</span>`;const v=r.hi;return`<span class="pot" style="--v:${v}">${r.own||r.lo===r.hi?v:'<bdi dir="ltr">'+r.lo+'+</bdi>'}</span>`}
@@ -1427,23 +1487,33 @@ function tieFoot(t){if(!t||!(t.et||t.pen))return'';let h='';
  if(t.pen){const n=Math.max(5,t.pen[0],t.pen[1]);h+=`<div class="ch"><span>${AR()?'ضربات الترجيح':'Penalties'}</span></div><div class="pk"><div dir="ltr">${t.pk?pkReal(t.pk,0):pkRow(t.pen[0],n)}<em>${t.pen[0]}</em></div><div dir="ltr">${t.pk?pkReal(t.pk,1):pkRow(t.pen[1],n)}<em>${t.pen[1]}</em></div></div>`}
  return`<div class="tb">${h}</div>`}
 function tieLine(t){if(!t)return'';const s=[];if(t.et)s.push((AR()?'إضافي ':'ET ')+t.et[0]+'-'+t.et[1]);if(t.pen)s.push((AR()?'ترجيح ':'Pens ')+t.pen[0]+'-'+t.pen[1]);return s.join(' · ')}
+
+const MK={board:['#2fd37f','M5 20V8l7-4 7 4v12M9 20v-6h6v6'],inj:['#e5484d','M12 5v14M5 12h14'],contract:['#f4c95d','M7 3h8l4 4v14H7zM15 3v4h4'],window:['#3cd6be','M4 8h13l-3-3M20 16H7l3 3'],form:['#8b7cff','M3 17l6-6 4 4 8-8'],money:['#f4c95d','M12 3v18M16 7c-1-1.5-2.5-2-4-2-2.2 0-4 1-4 3s2 3 4 3 4 1 4 3-1.800 3-4 3c-1.600 0-3.200-.7-4-2'],info:['#5aa9ff','M12 8h.01M11 12h1v5h1']};
+function mkIc(k){const m=MK[k]||MK.info;return`<span class="mi" style="--c:${m[0]}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${m[1]}"/></svg></span>`}
+const msgT=m=>(AR()?m.ar:m.en);
+function msgAge(m){const d=G.today(S)-m.d;return d<=0?(AR()?'النهارده':'Today'):d===1?(AR()?'إمبارح':'Yesterday'):(AR()?'من '+d+' يوم':d+' days ago')}
+function inboxCard(){const ib=G.inbox(S);const un=G.inboxUnread(S);const top=ib.slice(0,3);
+ return`<div class="card"><h4>${T('inbox')}<span>${un?`<span class="tag t-ok">${un} ${AR()?'جديد':'new'}</span>`:''}</span></h4>${top.length?top.map(m=>`<div class="mrow ${m.r?'':'un'}" data-act="msgopen" data-id="${m.id}">${mkIc(m.k)}<div class="mt"><b>${msgT(m)[0]}</b><small>${msgAge(m)}</small></div></div>`).join(''):`<div class="hint">${AR()?'مفيش رسايل':'No messages'}</div>`}<button class="btn w" data-act="go" data-s="inbox" style="margin-top:8px">${AR()?'افتح الوارد':'Open inbox'}</button></div>`}
+function inboxV(){const f=ui.tab.inbox||'all';const ib=G.inbox(S).filter(m=>f==='all'||!m.r);const open=ui.p.open;const un=G.inboxUnread(S);
+ return`<div class="pg"><div class="chips"><button class="chip ${f==='all'?'on':''}" data-act="tab" data-k="inbox" data-v="all">${AR()?'الكل':'All'}</button><button class="chip ${f==='unread'?'on':''}" data-act="tab" data-k="inbox" data-v="unread">${AR()?'غير مقروء':'Unread'}${un?' ('+un+')':''}</button>${un?`<button class="chip" data-act="msgall">${AR()?'علم الكل مقروء':'Mark all read'}</button>`:''}</div>
+ <div class="card" style="padding:4px 0">${ib.length?ib.map(m=>{const x=msgT(m);const o=open===m.id;return`<div class="mrow ${m.r?'':'un'} ${o?'op':''}" data-act="msgopen" data-id="${m.id}">${mkIc(m.k)}<div class="mt"><b>${x[0]}</b><small>${msgAge(m)} · ${AR()?'جولة':'Round'} ${m.round}</small>${o?`<p>${x[1]}</p>${m.go?`<button class="btn p" data-act="msggo" data-id="${m.id}">${m.go==='player'?(AR()?'افتح اللاعب':'Open player'):m.go==='transfers'?(AR()?'افتح الانتقالات':'Open transfers'):m.go==='squad'?(AR()?'افتح التشكيلة':'Open squad'):m.go==='tactics'?(AR()?'افتح التكتيك':'Open tactics'):m.go==='finance'?(AR()?'افتح المالية':'Open finance'):m.go==='euro'?(AR()?'افتح أوروبا':'Open Europe'):(AR()?'افتح الجدول':'Open table')}</button>`:''}`:''}</div></div>`}).join(''):`<div class="hint" style="padding:12px">${AR()?'مفيش رسايل':'No messages'}</div>`}</div></div>`}
 function toast(m,h){const d=document.createElement('div');d.className='toast';d.textContent=m;if(h){const x=document.createElement('div');x.innerHTML=h;d.appendChild(x);d.classList.add('tw')}document.body.appendChild(d);setTimeout(()=>d.remove(),h?4200:2200)}
 function save(manual){try{localStorage.setItem(SAVE,JSON.stringify(S,function(k,v){if(k==='fxTmp'&&this===S)return undefined;if(k==='players'&&this===S&&S.fxTmp)return Object.fromEntries(Object.entries(v).filter(e=>e[0][0]!=='Z'));return v}));if(manual)toast(T('saved'))}catch(e){toast('save failed: '+e.message)}}
 function load(){try{const s=localStorage.getItem(SAVE);if(s){S=JSON.parse(s);return true}}catch(e){}return false}
 function autosave(){if(S&&S.settings.autosave)save(false)}
 const MENU=[['home','⌂'],['cup','◉'],['euro','★'],['squad','☷'],['tactics','▦'],['table','≡'],['transfers','⇄'],['finance','$'],['calendar','▤']];
-function go(screen,p){ui.screen=screen;ui.p=p||{};ui.drawer=false;ui.sheet=null;render();window.scrollTo(0,0)}
-function title(){const k={euro:'euro',cup:'cup',home:'home',squad:'squad',tactics:'tactics',table:'table',transfers:'transfers',finance:'finance',settings:'settings',player:'squad',calendar:'calendar',fac:'finance',loan:'squad',loanin:'transfers',renew:'squad',bid:'transfers',match:'match',season:'endseason'}[ui.screen];return T(k||'home')}
+function go(screen,p){if(S&&(screen==='home'||screen==='inbox'))G.inboxTick(S);ui.screen=screen;ui.p=p||{};ui.drawer=false;ui.sheet=null;render();window.scrollTo(0,0)}
+function title(){const k={euro:'euro',cup:'cup',home:'home',squad:'squad',tactics:'tactics',table:'table',transfers:'transfers',finance:'finance',settings:'settings',player:'squad',calendar:'calendar',inbox:'inbox',skills:'skills',fac:'finance',loan:'squad',loanin:'transfers',renew:'squad',bid:'transfers',match:'match',season:'endseason'}[ui.screen];return T(k||'home')}
 function render(){G._ov=(S&&S.ov)||null;
  const root=$('#root');
  if(!S){root.innerHTML=newGameView();document.documentElement.dir=L()==='ar'?'rtl':'ltr';return}
  const t=ut();let body='';root.className=ui.screen==='match'?'':'rl';
- try{body=({euro:euroV,cup:cupV,home:homeV,squad:squadV,tactics:tacV,table:tableV,transfers:trV,finance:finV,calendar:calV,fac:facV,loan:loanV,loanin:loaninV,settings:setV,player:playerV,bid:bidV,renew:renewV,match:matchShell,season:seasonV})[ui.screen]()}catch(e){body='<div class="pg"><div class="card">UI error: '+e.message+'</div></div>';console.error(e)}
+ try{body=({euro:euroV,cup:cupV,home:homeV,inbox:inboxV,skills:skillsV,squad:squadV,tactics:tacV,table:tableV,transfers:trV,finance:finV,calendar:calV,fac:facV,loan:loanV,loanin:loaninV,settings:setV,player:playerV,bid:bidV,renew:renewV,match:matchShell,season:seasonV})[ui.screen]()}catch(e){body='<div class="pg"><div class="card">UI error: '+e.message+'</div></div>';console.error(e)}
  const inMatch=ui.screen==='match';
  root.innerHTML=`<div class="top"><button class="ib" data-act="drawer">☰</button><div class="ttl">${title()}<div class="sub">${bd(tn(t))} · <bdi>${G.fmtDay(G.today(S),AR())}</bdi></div></div><div class="coins">${money(t.fin.tr)}</div></div>
  ${window.__nostore?'<div class="card" style="margin:8px;border-color:#e67e22">'+(AR()?'تنبيه: المتصفح مش سامح بالحفظ هنا. اللعبة هتشتغل بس هتضيع لو قفلت الصفحة. افتحها من رابط الموقع.':'Warning: this browser blocks saving here. Progress is lost when you close the page.')+'</div>':''}${body}
  ${inMatch?'':`<nav class="rail">${MENU.map(m=>`<button class="${ui.screen===m[0]?'on':''}" data-act="go" data-s="${m[0]}">${icon(m[0])}<span>${T(m[0])}</span></button>`).join('')}</nav>`}
- <div class="drawer ${ui.drawer?'on':''}"><div class="bg" data-act="drawer"></div><div class="pn">${MENU.map(m=>`<button class="it ${ui.screen===m[0]?'on':''}" data-act="go" data-s="${m[0]}"><span>${m[1]}</span>${T(m[0])}</button>`).join('')}</div></div>
+ <div class="drawer ${ui.drawer?'on':''}"><div class="bg" data-act="drawer"></div><div class="pn">${MENU.concat([['inbox','']]).map(m=>`<button class="it ${ui.screen===m[0]?'on':''}" data-act="go" data-s="${m[0]}"><span>${m[0]==='inbox'?icon('inbox'):m[1]}</span>${T(m[0])}${m[0]==='inbox'&&G.inboxUnread(S)?`<i class="ub">${G.inboxUnread(S)}</i>`:''}</button>`).join('')}</div></div>
  ${inMatch?'':`<div class="bb"><button data-act="go" data-s="settings" class="${ui.screen==='settings'?'on':''}"><b>⚙</b>${T('settings')}</button><button data-act="save"><b>▼</b>${T('save')}</button></div>`}
  <div class="sheet ${ui.sheet?'on':''}" id="sheet"><div class="bg" data-act="closesheet"></div><div class="bx" id="sheetbox">${ui.sheet?sheetV():''}</div></div>`;
  document.documentElement.dir=L()==='ar'?'rtl':'ltr';document.documentElement.lang=L();
@@ -1463,8 +1533,30 @@ function newGameView(){
  <div class="card" id="clubs">${CL().map((c,i)=>`<div class="row" data-act="newgame" data-i="${i}"><span style="width:14px;height:14px;border-radius:50%;background:${c.color}"></span><div><div class="nm">${L()==='ar'?G.clubAr(c.code):c.name}</div><div class="mt">OVR ${c.base} · ${money(c.tr)}</div></div><div class="rt" style="margin-inline-start:auto"><button class="btn s p">${T('start')}</button></div></div>`).join('')}</div></div>`}
 // ---------- home ----------
 const SKN={neg:['التفاوض','Negotiation'],scout:['الاستكشاف','Scouting'],train:['التدريب','Training'],med:['الطب والتأهيل','Medical'],tac:['التكتيك','Tactics'],mot:['التحفيز','Motivation'],fin:['الإدارة المالية','Finance'],youth:['تطوير المواهب الشابة','Youth development'],vet:['رعاية الكبار','Veterans']};
-function mgrCard(){const mg=G.mgr(S);const xp=mg.xp||{};
- return`<div class="card" id="mgrCard"><h4>${AR()?'المدير':'Manager'}<span>${AR()?'سمعة':'Rep'} <bdi dir="ltr">${mg.rep}/100</bdi></span></h4>${G.SKILLS.map(k=>{const need=G.xpNeed(mg[k]);const pc=mg[k]>=5?100:Math.round((xp[k]||0)/need*100);return`<div class="kv"><span>${SKN[k][AR()?0:1]}</span><b><bdi dir="ltr">${mg[k]} / 5</bdi></b></div><div class="bar"><i style="width:${pc}%"></i></div><div class="hint" style="margin:8px 0 12px;display:flex;align-items:center;justify-content:space-between">${mg[k]>=5?(AR()?'أعلى مستوى':'Max'):(AR()?'خبرة':'XP')+' <bdi dir="ltr">'+Math.round(xp[k]||0)+' / '+need+'</bdi>'}${mg.pts>0&&mg[k]<5?` <button class="btn p" data-act="mgrup" data-k="${k}" style="padding:2px 10px;margin-inline-start:8px">${AR()?'+ نقطة':'+ pt'}</button>`:''}</div>`}).join('')}<div class="kv"><span>${AR()?'نقاط متاحة':'Points'}</span><b>${mg.pts}</b></div></div>`}
+const SK_SEC=[['biz',['التفاوض والمال','Deals and money'],['neg','scout','fin']],['dev',['التطوير','Development'],['train','youth','vet']],['team',['الفريق','Team'],['tac','mot','med']]];
+const SK_IC={neg:'M4 12h16M14 6l6 6-6 6',scout:'M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-4-4',fin:'M12 3v18M16 7c-1-1.5-2.5-2-4-2-2.2 0-4 1-4 3s2 3 4 3 4 1 4 3-1.8 3-4 3c-1.6 0-3.2-.7-4-2',train:'M3 17l6-6 4 4 8-8M15 7h6v6',youth:'M12 21V8M12 8c0-3 2-5 6-5 0 4-2 6-6 5zM12 12c0-2.500-1.500-4-5-4 0 3.500 1.500 5 5 4z',vet:'M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z',tac:'M4 4h16v16H4zM9 9l6 6M15 9l-6 6',mot:'M12 21s-8-5-8-11a4.500 4.500 0 018-2.500A4.500 4.500 0 0120 10c0 6-8 11-8 11z',med:'M12 5v14M5 12h14'};
+function skEff(k,l){const d=l-1;const f=x=>+x.toFixed(1);
+ return({neg:[`طلبات الأجور أقل ${f(2.5*d)}%`,`Wage demands ${f(2.5*d)}% lower`],
+  scout:[`تقدير إمكانيات الغرباء بخطأ ±${Math.max(0,7-2*d)}`,`Foreign potential seen within ±${Math.max(0,7-2*d)}`],
+  fin:[`دخل النادي +${3*d}%`,`Club income +${3*d}%`],
+  train:[`نمو سنوي +${f(.2*d)} للاعيبة لحد 29 سنة، وتدريب الأدوار أسرع`,`+${f(.2*d)} yearly growth up to age 29, faster role training`],
+  youth:[`نمو الصغار (21 فأقل) +${f(.3*d)} في السنة`,`Under-22 growth +${f(.3*d)} a year`],
+  vet:[`تراجع اللاعيبة فوق 30 أقل ${12*d}%، واعتزال متأخر ${Math.floor(d/2)} سنة`,`Decline after 30 ${12*d}% lower, retirement ${Math.floor(d/2)} yr later`],
+  tac:[`عقوبة الضغط واللعب برا المركز أقل ${15*d}%`,`Press and out-of-position penalty ${15*d}% lower`],
+  mot:[`انسجام الفريق أحسن ${12*d}%، ومعنويات الفوز +${10*d}% والخسارة أخف ${10*d}%`,`Cohesion ${12*d}% better, win morale +${10*d}%, loss morale ${10*d}% softer`],
+  med:[`الإصابات أقصر ${8*d}%`,`Injuries ${8*d}% shorter`]})[k][AR()?0:1].replace(/[±+]?\d+(\.\d+)?%?/g,m=>`<bdi dir="ltr">${m}</bdi>`)}
+function mgrCard(){const mg=G.mgr(S);const best=G.SKILLS.slice().sort((a,b)=>mg[b]-mg[a])[0];const lv=G.SKILLS.reduce((s,k)=>s+mg[k],0);
+ return`<div class="card" id="mgrCard"><h4>${AR()?'المدير الفني':'Manager'}<span>${AR()?'سمعة':'Rep'} <bdi dir="ltr">${mg.rep}/100</bdi></span></h4><div class="kv"><span>${AR()?'أقوى مهارة':'Best skill'}</span><b>${SKN[best][AR()?0:1]} <bdi dir="ltr">${mg[best]}/5</bdi></b></div><div class="kv"><span>${AR()?'مجموع المستويات':'Total levels'}</span><b><bdi dir="ltr">${lv} / ${G.SKILLS.length*5}</bdi></b></div><div class="kv"><span>${AR()?'نقاط متاحة':'Points'}</span><b>${mg.pts}</b></div><button class="btn ${mg.pts?'p':''} w" data-act="go" data-s="skills" style="margin-top:10px">${AR()?'شجرة المهارات':'Skill tree'}${mg.pts?' · '+mg.pts+' '+(AR()?'نقطة':'pt'):''}</button></div>`}
+function skillsV(){const mg=G.mgr(S);const xp=mg.xp||{};const sec=ui.tab.sksec||'biz';const S0=SK_SEC.find(x=>x[0]===sec)||SK_SEC[0];
+ return`<div class="pg" id="skPage"><div class="card"><h4>${AR()?'شجرة مهارات المدير':'Manager skill tree'}<span>${AR()?'سمعة':'Rep'} <bdi dir="ltr">${mg.rep}/100</bdi></span></h4><div class="skhead"><div><b>${mg.pts}</b><small>${AR()?'نقطة متاحة':'points'}</small></div><div><b>${G.SKILLS.reduce((s,k)=>s+mg[k],0)}</b><small>${AR()?'مجموع المستويات':'levels'}</small></div></div><div class="hint">${AR()?'المهارات بتزيد لوحدها بالخبرة من اللعب، والنقطة بتديك مستوى فوري. النقطة بتيجي في آخر كل موسم حسب ترتيبك.':'Skills grow by experience as you play; a point gives an instant level. You earn points at season end based on your finish.'}</div></div>
+ <div class="chips">${SK_SEC.map(x=>`<button class="chip ${x[0]===S0[0]?'on':''}" data-act="tab" data-k="sksec" data-v="${x[0]}">${x[1][AR()?0:1]}</button>`).join('')}</div>
+ ${S0[2].map(k=>{const l=mg[k];const lock=G.skillLock(S,k);const need=G.xpNeed(l);const pc=l>=5?100:Math.round((xp[k]||0)/need*100);
+  const pips=[1,2,3,4,5].map(i=>`<i class="${i<=l?'on':''}"></i>`).join('');
+  return`<div class="card skc ${lock?'lk':''}" data-k="${k}"><div class="skr"><span class="ski"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${SK_IC[k]}"/></svg></span><div class="skt"><b>${SKN[k][AR()?0:1]}</b><div class="pips" dir="ltr">${pips}</div></div><span class="sklv" dir="ltr">${l}/5</span></div>
+  <div class="hint ske"><b>${AR()?'دلوقتي: ':'Now: '}</b>${l>1?skEff(k,l):(AR()?'لسه من غير ميزة':'No bonus yet')}</div>
+  ${l<5?`<div class="hint ske"><b>${AR()?'المستوى الجاي: ':'Next: '}</b>${skEff(k,l+1)}</div><div class="bar"><i style="width:${pc}%"></i></div><div class="hint" style="margin:4px 0 8px">${AR()?'خبرة ':'XP '}<bdi dir="ltr">${Math.round(xp[k]||0)} / ${need}</bdi></div>`:`<div class="hint" style="margin:6px 0 4px">${AR()?'أعلى مستوى':'Max level'}</div>`}
+  ${lock?`<div class="skl">${AR()?'مقفولة بالنقاط: محتاجة '+SKN[lock[0]][0]+' مستوى '+lock[1]:'Locked for points: needs '+SKN[lock[0]][1]+' level '+lock[1]}</div>`:''}
+  ${l<5?`<button class="btn ${mg.pts&&!lock?'p':''} w" data-act="mgrup" data-k="${k}" ${mg.pts&&!lock?'':'disabled'}>${AR()?'ارفع المستوى بنقطة':'Spend a point'}</button>`:''}</div>`}).join('')}</div>`}
 function storiesCard(){
  const open=(S.stories||[]).filter(x=>!x.done);if(!open.length)return'';
  return`<div class="card" id="storyCard"><h4>${AR()?'قصص اللاعبين':'Player stories'}<span>${open.length}</span></h4>${open.map(st=>{const e=G.STORY.find(x=>x.k===st.k);const p=P(st.pid);if(!p)return'';return`<div style="margin-bottom:14px"><div class="nm">${nm(p)} · ${e.ar}</div><div class="hint" style="margin:4px 0 8px">${e.txt}</div><div style="display:flex;gap:8px">${e.ch.map((c,i)=>`<button class="btn ${i?'':'p'}" style="flex:1" data-act="story" data-id="${st.id}" data-i="${i}">${c.ar}</button>`).join('')}</div></div>`}).join('')}</div>`}
@@ -1576,7 +1668,7 @@ function homeV(){
  const last=S.results.filter(r=>r.round===S.round-1).slice(0,10);
  const mg=G.mgr(S);const disc=Math.round((1-G.mgrK(S))*100);
  if(G.breakNow(S))nx=brkCard();
- return`<div class="pg">${nx}${calMini()}
+ return`<div class="pg">${nx}${inboxCard()}${calMini()}
  ${homeGrid()}${storiesCard()}${mgrCard()}
  <div class="card"><h4>${T('league')}<span>#${pos}</span></h4>${tableRows(st.slice(a0,a0+6),true,st)}</div>
  <div class="card"><h4>${T('news')}<span>${S.round>0?T('round')+' '+S.round:''}</span></h4>${last.length?last.map(r=>`<div class="kv" style="color:var(--txt)"><span style="flex:1">${bd(tn(team(r.h)))}</span><b>${SC(r.hg,r.ag)}</b><span style="flex:1;text-align:end">${bd(tn(team(r.a)))}</span></div>`).join(''):'<div class="hint">-</div>'}</div>
@@ -1816,7 +1908,7 @@ function stepMatch(){
  const att=evs.find(e=>e.type==='shot'||e.type==='att');if(att)buildPath(att);
  if(M.done){tm.over=true;tm.paused=true;stopTimer()}
  else if(evs.some(e=>e.type==='ht')){tm.paused=true;stopTimer()}
- else if(evs.some(e=>e.type==='injury'&&e.team===M.userSide)){tm.paused=true;stopTimer();toast(AR()?'إصابة! اعمل تبديل':'Injury! make a substitution')}
+ else if(evs.some(e=>e.type==='injury'&&e.team===M.userSide)){tm.paused=true;stopTimer();toast(AR()?'إصابة! اعمل تبديل (وصلتك رسالة في الوارد)':'Injury! make a substitution (inbox message sent)')}
  updateMatchUI()}
 function startTimer(){stopTimer();tm.timer=setInterval(()=>{if(!tm.paused)stepMatch()},520/tm.speed)}
 function stopTimer(){if(tm.timer){clearInterval(tm.timer);tm.timer=null}}
@@ -1972,6 +2064,9 @@ document.addEventListener('click',e=>{
   case'auto_s':S.settings.autosave=d.v==='1';save(false);render();break;
   case'demotie':{const so=G.shootout(Math.random,.76,.76);const t={et:[0,0],pen:so.pen,pk:so.pk};toast((AR()?'دوري الأبطال: عديت للدور اللي بعده':'Champions League: through')+(AR()?' · سفر -4 لياقة · حمل ماتش -5 · 3 لاعيبة تعبانين':' · travel -4 · match load -5 · 3 tired starters'),'<div class="tb"><div class="ch"><span>'+(AR()?'مجموع الماتشين':'Aggregate')+'</span><b><bdi dir="ltr">2 - 2</bdi></b></div></div>'+tieFoot(t));break}
   case'resetgame':if(confirm(AR()?'متأكد؟':'Sure?')){localStorage.removeItem(SAVE);S=null;render()}break;
+  case'msgopen':{const id=+d.id;G.inboxRead(S,id);if(ui.screen==='inbox'){ui.p.open=ui.p.open===id?null:id;render()}else go('inbox',{open:id});autosave();break}
+  case'msgall':G.inboxReadAll(S);autosave();render();break;
+  case'msggo':{const m=G.inbox(S).find(x=>x.id===+d.id);if(m){if(m.go==='player'&&m.pid&&S.players[m.pid])go('player',{id:m.pid});else go(m.go==='player'?'squad':m.go)}break}
   case'tab':ui.tab[d.k]=d.v;if(d.k==='table')ui.p.round=undefined;render();break;
   case'rnd':{const r=(ui.p.round!=null?ui.p.round:Math.min(S.round,S.fixtures.length-1))+ +d.d;ui.p.round=Math.max(0,Math.min(S.fixtures.length-1,r));render();break}
   case'player':go('player',{id:d.id});break;
