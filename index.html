@@ -905,18 +905,22 @@ G.rivals=function(S,p,r){
  return out};
 // ---- negotiation: up to 3 offers, club counters each time ----
 G.negoHash=function(S,p){let h=[...String(p.id)].reduce((a,c)=>Math.imul(a^c.charCodeAt(0),16777619)>>>0,2166136261);h=Math.imul(h^(S.season*31+S.round*7+5),2654435761)>>>0;h^=h>>>13;h=Math.imul(h,2246822519)>>>0;h^=h>>>16;return(h>>>0)/4294967296};
-G.negoStart=function(S,p){const ask=G.askingPrice(S,p);const floor=Math.round(ask*(.86+G.negoHash(S,p)*.1)*100)/100;const D=Math.round(Math.max(floor*1.05,ask*1.12)*100)/100;return{D,floor,round:1,max:3,hist:[],final:false}};
+G.negoStart=function(S,p){const ask=G.askingPrice(S,p);const h=G.negoHash(S,p);const floor=Math.round(ask*(.80+h*.1)*100)/100;const D=Math.round(ask*100)/100;return{D,floor,acc:Math.round((floor+(D-floor)*.3)*100)/100,round:1,max:3,hist:[],final:false}};
 G.negoDemand=function(n,rivalTop){return rivalTop>0&&rivalTop+.1>n.D?Math.round((rivalTop+.1)*100)/100:n.D};
 G.negoOffer=function(S,n,x,rivalTop){
  if(n.final||n.round>n.max)return{res:'closed'};
+ if(n.acc==null)n.acc=Math.round((n.floor+(n.D-n.floor)*.3)*100)/100;
  const dem=G.negoDemand(n,rivalTop);const rnd=n.round;
- if(x>=dem){n.hist.push({you:x,res:'accept',round:rnd});n.done=true;return{res:'accept',price:x}}
+ // the club does not have to insist on its stated number: anything at or above its hidden accept level is taken
+ const acc=Math.min(dem,Math.max(n.acc,rivalTop>0?dem*.97:0));
+ if(x>=acc-1e-9){n.hist.push({you:x,res:'accept',round:rnd});n.done=true;return{res:'accept',price:x}}
  let nd,res;
- if(x<dem*.7){res='insult';nd=Math.max(n.floor,Math.round(dem*.98*100)/100)}
- else if(x<n.floor){res='counter';nd=Math.max(n.floor,Math.round((dem-(dem-n.floor)*(rnd>=3?.2:.4))*100)/100)}
- else{res='counter';const k=rnd>=3?.3:.5;nd=Math.max(n.floor,Math.round((x+(dem-x)*k)*100)/100)}
+ if(x<dem*.7){res='insult';nd=Math.round(dem*.985*100)/100}
+ else{res='counter';nd=Math.round((dem-(dem-x)*(rnd>=3?.6:.4))*100)/100}
+ // the counter only ever comes down (never above the last number), and never below what the club would accept
+ nd=Math.max(acc,Math.min(nd,Math.round(dem*.99*100)/100));
  nd=Math.min(nd,dem);
- // a rival bid never lowers the demand
+ // a rival bid is the only thing that can push the demand up
  n.D=Math.max(nd,rivalTop>0?G.negoDemand(n,rivalTop):0);n.D=Math.min(n.D,Math.max(nd,dem));
  n.hist.push({you:x,club:n.D,res,round:rnd});
  if(rnd>=n.max)n.final=true;else n.round++;
@@ -946,14 +950,17 @@ G.willing=function(S,p,offer){
  const thr=50+(p.ovr-72)*.9+((h/4294967296)-.5)*20;
  const worst=Object.entries(f).sort((a,b)=>a[1]-b[1])[0][0];
  return{ok:score>=thr,score:Math.round(score*10)/10,thr:Math.round(thr*10)/10,f,worst}};
+G.flexOf=function(S,p){let h=[...String(p.id)].reduce((a,c)=>Math.imul(a^c.charCodeAt(0),16777619)>>>0,2166136261);h=Math.imul(h^(S.season*31+11),2654435761)>>>0;h^=h>>>15;return .03+.05*(h/4294967296)+.01*(G.mgr(S).neg-2)};
+// shared by contracts and renewals: accept at demand minus a hidden flex, otherwise counter below the stated demand
+G.wageAnswer=function(S,p,offer,dw,yrsOk){const ratio=offer.wage/dw;const fx=G.flexOf(S,p);const accW=Math.round(dw*(1-fx)*1000)/1000;
+ if(offer.wage>=accW-1e-9&&yrsOk)return{res:'accept',ratio,acc:accW};
+ if(ratio>=.88-(G.mgr(S).neg-2)*.01){const c=Math.round(Math.max(accW,Math.min(dw,dw-(dw-offer.wage)*.4))*1000)/1000;return{res:'counter',ratio,counter:Math.max(c,offer.wage),acc:accW}}
+ return{res:'reject',ratio,acc:accW}};
 G.wageResponse=function(S,p,offer){
  const d=G.wageDemand(S,p,offer.role);
  {const w=G.willing(S,p,offer);if(!w.ok)return{res:'refuse',d,ratio:offer.wage/d.wage,w}}
- const ratio=offer.wage/d.wage;
- let yrs=offer.years>=d.years-1&&offer.years<=d.years+2;
- if(ratio>=1&&yrs)return{res:'accept',d,ratio};
- if(ratio>=.92-(G.mgr(S).neg-2)*.01)return{res:'counter',d,ratio,counter:Math.round(d.wage*1000)/1000};
- return{res:'reject',d,ratio}};
+ const yrs=offer.years>=d.years-1&&offer.years<=d.years+2;
+ const a=G.wageAnswer(S,p,offer,d.wage,yrs);return Object.assign({d},a)};
 G.userSpend=function(S){const t=S.teams.find(x=>x.id===S.user);return{tr:t.fin.tr,wage:t.fin.wage,wages:t.pl.reduce((s,id)=>s+S.players[id].w,0)}};
 G.completeSigning=function(S,pid,fee,offer){
  const t=S.teams.find(x=>x.id===S.user);const p=S.players[pid];
@@ -1056,11 +1063,9 @@ G.renewDemand=function(S,p){
  const wage=Math.round(Math.max(.05,q.base*q.moodK*q.ak*q.formK*q.trK*q.jit*G.mgrK(S))*1000)/1000;
  return{wage,years:d.years,expect:d.expect,bonus:Math.round(wage*.1*1000)/1000,form:q.form,trouble:!!p.trouble}};
 G.renewResponse=function(S,p,offer){
- const d=G.renewDemand(S,p);const ratio=offer.wage/d.wage;
+ const d=G.renewDemand(S,p);
  const yrsOk=offer.years>=d.years-1&&offer.years<=d.years+1;
- if(ratio>=1&&yrsOk)return{res:'accept',d,ratio};
- if(ratio>=.93-(G.mgr(S).neg-2)*.01)return{res:'counter',d,ratio,counter:d.wage};
- return{res:'reject',d,ratio}};
+ const a=G.wageAnswer(S,p,offer,d.wage,yrsOk);return Object.assign({d},a)};
 G.renewApply=function(S,pid,offer){
  const t=S.teams.find(x=>x.id===S.user);const p=S.players[pid];
  if(!p||!t.pl.includes(pid))return{ok:false,why:'nope'};
@@ -2071,7 +2076,7 @@ function submitBid(){
  const rv=rivalTop(b);const r=G.negoOffer(S,n,b.fee,rv);const from=tn(team(p.team));
  if(r.res==='accept')return dealDone(b,r.price);
  if(r.res==='insult')b.msg=AR()?`${from} اعتبر العرض مهين وما نزلش غير شوية. طلبهم دلوقتي ${money(r.counter)}.`:`${from} found the offer insulting and barely moved. They now want ${money(r.counter)}.`;
- else b.msg=AR()?`${from} رد بعرض مضاد: ${money(r.counter)}.`:`${from} counter with ${money(r.counter)}.`;
+ else b.msg=AR()?`${from} نزل لـ ${money(r.counter)}.`:`${from} came down to ${money(r.counter)}.`;
  if(rv>0&&r.counter<=rv+.1)b.msg+=AR()?' فيه نادي تاني بيعرض أكتر.':' Another club is bidding higher.';
  if(r.final)b.msg+=AR()?' ده ردهم الأخير: اقبل أو انسحب.':' This is their final answer: accept or walk away.';
  else b.fee=Math.max(0.1,Math.round(Math.min(b.fee*1.05,r.counter)*10)/10);
