@@ -272,7 +272,8 @@ G.FORMATIONS={
 '3-6-1':[['GK',50,6],['CB',24,20],['CB',50,18],['CB',76,20],['LB',9,48],['DM',36,40],['DM',64,40],['RB',91,48],['LW',24,66],['RW',76,66],['ST',50,86]]
 };
 // position similarity (fit multiplier)
-const NEAR={CB:{DM:.9,LB:.86,RB:.86},LB:{RB:.9,CB:.86,LW:.88,DM:.84},RB:{LB:.9,CB:.86,RW:.88,DM:.84},DM:{CM:.94,CB:.88,AM:.88},CM:{DM:.94,AM:.94,LW:.86,RW:.86},AM:{CM:.94,LW:.92,RW:.92,ST:.9},LW:{RW:.93,AM:.92,ST:.88,CM:.86,LB:.84},RW:{LW:.93,AM:.92,ST:.88,CM:.86,RB:.84},ST:{AM:.9,LW:.88,RW:.88},GK:{}};
+const NEAR={CB:{DM:.9,LB:.86,RB:.86},LB:{RB:.9,CB:.86,LW:.88,DM:.84},RB:{LB:.9,CB:.86,RW:.88,DM:.84},DM:{CM:.94,CB:.88,AM:.88},CM:{DM:.94,AM:.94,LW:.86,RW:.86},AM:{CM:.94,LW:.92,RW:.92,ST:.9},LW:{RW:1,AM:.92,ST:.88,CM:.86,LB:.84},RW:{LW:1,AM:.92,ST:.88,CM:.86,RB:.84},ST:{AM:.9,LW:.88,RW:.88},GK:{}};
+G.wf=function(p){return p&&p.wf?p.wf:3};G.wfMul=function(p){return p&&p.pos!=='GK'?1+(G.wf(p)-3)*.04:1};
 G.fit=function(p,pos){if(p.pos===pos)return 1;if(p.alt&&p.alt.includes(pos))return .97;if(pos==='GK'||p.pos==='GK')return .35;return (NEAR[p.pos]&&NEAR[p.pos][pos])||.74};
 // line weights per slot position: [att, mid, def]
 const LW={GK:[0,0,0],CB:[0,.05,.95],LB:[.2,.2,.6],RB:[.2,.2,.6],DM:[.0,.5,.5],CM:[.15,.7,.15],AM:[.5,.5,0],LW:[.65,.3,.05],RW:[.65,.3,.05],ST:[.95,.05,0]};
@@ -339,6 +340,7 @@ G.cleanPack=function(raw){
    if(Number.isFinite(+p.age)&&+p.age>=15&&+p.age<=45)q.age=Math.round(+p.age);
    if(/^[a-z]{2,3}$/.test(String(p.nat||'')))q.nat=p.nat;
    if(Number.isFinite(+p.ovr)&&+p.ovr>=38&&+p.ovr<=94)q.ovr=Math.round(+p.ovr);
+   if(p.ft==='L'||p.ft==='R')q.ft=p.ft;if(Number.isInteger(p.wf)&&p.wf>=1&&p.wf<=5)q.wf=p.wf;
    cl.players.push(q);np++});
   pack.clubs.push(cl)});
  if(!pack.clubs.length)return{ok:false,err:'no-clubs'};
@@ -352,7 +354,7 @@ G.cleanEuPack=function(raw){
   const arr=[];c.players.slice(0,60).forEach(p=>{if(!p||typeof p!=='object')return;const pos=PPOS[String(p.pos||'').toUpperCase()];const n=clean(p.n,32);if(!pos||!n){drop++;return}
    const q={n,pos,ovr:Number.isFinite(+p.ovr)?Math.max(38,Math.min(94,Math.round(+p.ovr))):55};
    if(Number.isFinite(+p.age)&&+p.age>=15&&+p.age<=45)q.age=Math.round(+p.age);
-   if(/^[a-z]{2,3}$/.test(String(p.nat||'')))q.nat=p.nat;if(p.loan){q.loan=1;nl++}arr.push(q);np++});
+   if(/^[a-z]{2,3}$/.test(String(p.nat||'')))q.nat=p.nat;if(p.ft==='L'||p.ft==='R')q.ft=p.ft;if(Number.isInteger(p.wf)&&p.wf>=1&&p.wf<=5)q.wf=p.wf;if(p.loan){q.loan=1;nl++}arr.push(q);np++});
   if(arr.length)m[c.i]=arr});
  if(!Object.keys(m).length)return{ok:false,err:'no-clubs'};
  return{ok:true,map:m,title:clean(o.title,60),source:clean(o.source,200),license:clean(o.license,80),est:o.ratings==='estimated',clubs:Object.keys(m).length,players:np,loans:nl,dropped:drop}};
@@ -368,7 +370,7 @@ G.applyPack=function(S,pack){
   const mine=t.pl.map(id=>S.players[id]).sort((a,b)=>b.ovr-a.ovr);const free=new Set(mine.map(p=>p.id));rep.slots+=mine.length;
   const take=pos=>{for(const q of PNEAR[pos]){const p=mine.find(x=>free.has(x.id)&&x.pos===q);if(p){free.delete(p.id);return p}}return null};
   c.players.forEach(q=>{const p=take(q.pos);if(!p){rep.unmatched++;return}
-   p.n=q.n;if(q.ar)p.ar=q.ar;else delete p.ar;if(q.age)p.age=q.age;if(q.nat)p.nat=q.nat;if(q.ovr)G.setOvr(p,q.ovr);rep.players++});
+   p.n=q.n;if(q.ar)p.ar=q.ar;else delete p.ar;if(q.age)p.age=q.age;if(q.nat)p.nat=q.nat;if(q.ovr)G.setOvr(p,q.ovr);if(q.ft)p.ft=q.ft;if(q.wf)p.wf=q.wf;if((q.pos==='LW'||q.pos==='RW')&&(p.pos==='LW'||p.pos==='RW'))p.pos=q.pos;rep.players++});
  });
  S.teams.forEach(t=>{delete t._pk;G.autoLineup(S,t);t.fin.wage=Math.round(t.pl.reduce((a,id)=>a+S.players[id].w,0)*1.12*10)/10});
  S.packInfo={title:pack.title,source:pack.source,license:pack.license,note:pack.note,est:pack.ratings==='estimated'};
@@ -510,7 +512,7 @@ MP.stepMin=function(){
     const shooter=m.pickShooter(att,ctp);
     const sp=m.pl(shooter.id);
     const gap=R[s].A-R[o].D;
-    let xg=clamp((.062+gap*.0017+(sp.shoot-65)*.0011)*G.CT[ctp].mx/G.CTM0,.02,.35);
+    let xg=clamp((.062+gap*.0017+(sp.shoot-65)*.0011)*G.CT[ctp].mx/G.CTM0*G.wfMul(sp),.02,.35);
     const roll=r();
     const ev={min,type:'shot',team:s,pid:shooter.id,ct:ctp};
     // assist
@@ -1463,7 +1465,7 @@ G.fxTeam=function(S,id){
  const nats=[I.NATS[Math.floor(r()*I.NATS.length)],I.NATS[Math.floor(r()*I.NATS.length)]];
  const ep=G._eu&&G._eu[num];
  if(ep&&ep.length){ // personal data pack: real squad, ratings are estimates; loan players stay in the club's list but never play for it
-  ep.forEach((q,k)=>{const rr=G.rng((S.seed*31+num*101+k*7)>>>0);const p=I.mkPlayer(rr,'Z'+num+'_'+k,q.pos,q.ovr,'eng',id,q.age);p.n=q.n;delete p.ar;p.nat=q.nat||'eng';p.fit=92;if(q.loan)p.onLoan=1;p.ovr=q.ovr;S.players[p.id]=p;t.pl.push(p.id)});
+  ep.forEach((q,k)=>{const rr=G.rng((S.seed*31+num*101+k*7)>>>0);const p=I.mkPlayer(rr,'Z'+num+'_'+k,q.pos,q.ovr,'eng',id,q.age);p.n=q.n;delete p.ar;p.nat=q.nat||'eng';p.fit=92;if(q.loan)p.onLoan=1;p.ovr=q.ovr;if(q.ft)p.ft=q.ft;if(q.wf)p.wf=q.wf;S.players[p.id]=p;t.pl.push(p.id)});
   const act=t.pl.map(x=>S.players[x]).filter(p=>!p.onLoan).sort((a,b)=>b.ovr-a.ovr).slice(0,11);t.base=act.length?Math.round(act.reduce((a,p)=>a+p.ovr,0)/act.length*10)/10:base;
   S.fxTmp[id]=t;G.autoLineup(S,t);return t}
  I.SQUAD.forEach((pos,k)=>{const cnt=I.SQUAD.slice(0,k).filter(x=>x===pos).length;
@@ -1844,7 +1846,7 @@ function playerV(){
  const attrs=p.pos==='GK'?[['gk',p.gk],['pass',p.pass],['phys',p.phys]]:[['shoot',p.shoot],['pass',p.pass],['def',p.def],['pace',p.pace],['phys',p.phys]];
  const sl=(S.shortlist||[]).includes(p.id);
  return`<div class="pg"><div class="card"><div style="display:flex;gap:10px;align-items:center"><div class="big" style="display:flex;gap:6px;align-items:center">${ovrB(p)}${potRing(p)}</div><div style="flex:1"><div class="nm" style="font-size:16px">${nm(p)}</div><div class="mt">${posT(p.pos)} ${p.alt?p.alt.map(a=>posT(a)).join(' '):''} · ${p.age} · ${p.nat.toUpperCase()}</div><div class="mt">${tm_?clubL(tm_.id):T('free')}</div></div><button class="ib" data-act="star" data-id="${p.id}">${sl?'★':'☆'}</button></div>
- <div class="kv"><span>${AR()?'الإمكانية القصوى':'POT'}</span><b id="potVal">${potTxt(p)}</b></div><div class="kv"><span>${T('value')}</span><b>${money(p.v)}</b></div><div class="kv"><span>${T('wageY')}</span><b>${money(p.w)}</b></div><div class="kv"><span>${T('contract')}</span><b>${p.ct} ${T('yrs')}</b></div>
+ ${p.pos==='GK'?'':`<div class="kv"><span>${AR()?'القدم الضعيفة':'Weak foot'}</span><b id="wfVal">${'★'.repeat(G.wf(p))}${'☆'.repeat(5-G.wf(p))} <span class="mut">${AR()?'تقديري':'est.'}</span></b></div>${p.ft?`<div class="kv"><span>${AR()?'القدم القوية':'Strong foot'}</span><b id="ftVal">${p.ft==='L'?(AR()?'اليسار':'Left'):(AR()?'اليمين':'Right')} <span class="mut">${AR()?'تقديري':'est.'}</span></b></div>`:''}`}<div class="kv"><span>${AR()?'الإمكانية القصوى':'POT'}</span><b id="potVal">${potTxt(p)}</b></div><div class="kv"><span>${T('value')}</span><b>${money(p.v)}</b></div><div class="kv"><span>${T('wageY')}</span><b>${money(p.w)}</b></div><div class="kv"><span>${T('contract')}</span><b>${p.ct} ${T('yrs')}</b></div>
  <div class="kv"><span>${T('apps')} / ${T('goals')} / ${T('ast')}</span><b>${p.apps} / ${p.goals} / ${p.ast}</b></div><div class="kv"><span>${T('rating')}</span><b>${avgR(p)}</b></div><div class="kv"><span>${T('fit')}</span><b>${Math.round(p.fit)}%</b></div>${p.inj>0||p.susp>0?`<div class="kv"><span></span>${status(p)}</div>`:''}</div>
  <div class="card"><h4>${AR()?'المهارات':'Attributes'}</h4>${attrs.map(a=>`<div class="kv"><span>${AR()?({gk:'حراسة',shoot:'تسديد',pass:'تمرير',def:'دفاع',pace:'سرعة',phys:'قوة'})[a[0]]:a[0].toUpperCase()}</span><b>${a[1]}</b></div><div class="bar"><i style="width:${a[1]}%"></i></div>`).join('')}</div>
 ${mine?chemCardP(p):''}
