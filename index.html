@@ -343,6 +343,19 @@ G.cleanPack=function(raw){
   pack.clubs.push(cl)});
  if(!pack.clubs.length)return{ok:false,err:'no-clubs'};
  return{ok:true,pack,clubs:pack.clubs.length,players:np,dropped:drop}};
+G.cleanEuPack=function(raw){
+ let o=raw;if(typeof raw==='string'){try{o=JSON.parse(raw)}catch(x){return{ok:false,err:'not-json'}}}
+ if(!o||o.format!=='mgr-eu-pack'||o.version!==1||!Array.isArray(o.clubs))return{ok:false,err:'format'};
+ if(o.clubs.length<1||o.clubs.length>400)return{ok:false,err:'clubs-count'};
+ const m={};let np=0,nl=0,drop=0;
+ o.clubs.forEach(c=>{if(!c||!Number.isInteger(c.i)||c.i<0||c.i>999||!Array.isArray(c.players)){drop++;return}
+  const arr=[];c.players.slice(0,60).forEach(p=>{if(!p||typeof p!=='object')return;const pos=PPOS[String(p.pos||'').toUpperCase()];const n=clean(p.n,32);if(!pos||!n){drop++;return}
+   const q={n,pos,ovr:Number.isFinite(+p.ovr)?Math.max(38,Math.min(94,Math.round(+p.ovr))):55};
+   if(Number.isFinite(+p.age)&&+p.age>=15&&+p.age<=45)q.age=Math.round(+p.age);
+   if(/^[a-z]{2,3}$/.test(String(p.nat||'')))q.nat=p.nat;if(p.loan){q.loan=1;nl++}arr.push(q);np++});
+  if(arr.length)m[c.i]=arr});
+ if(!Object.keys(m).length)return{ok:false,err:'no-clubs'};
+ return{ok:true,map:m,title:clean(o.title,60),source:clean(o.source,200),license:clean(o.license,80),est:o.ratings==='estimated',clubs:Object.keys(m).length,players:np,loans:nl,dropped:drop}};
 G.setOvr=function(p,o){const d=o-p.ovr;if(!d)return;
  ['shoot','pass','def','pace','phys'].forEach(k=>{if(p[k]!=null&&!(p.pos==='GK'&&(k==='shoot'||k==='def')))p[k]=clamp(Math.round(p[k]+d),20,97)});
  if(p.gk!=null)p.gk=clamp(Math.round(p.gk+d),30,96);
@@ -386,7 +399,7 @@ G.newGame=function(seed,userTeamIdx,pack){
  G.makeFixtures(S,r);
  return S};
 // ---------- lineup ----------
-G.avail=function(S,p){return p.inj<=0&&p.susp<=0};
+G.avail=function(S,p){return p.inj<=0&&p.susp<=0&&!p.onLoan};
 G.slotsOf=function(t,fname){const f=fname||t.formation;if(t.slots&&t.slotsF===f&&t.slots.length===G.FORMATIONS[f].length)return t.slots;return G.FORMATIONS[f]};
 G.posAt=function(x,y,isGK){if(isGK)return'GK';const w=x<24?-1:x>76?1:0;
  if(y<34)return w<0?'LB':w>0?'RB':'CB';
@@ -1231,59 +1244,73 @@ G.teamOf=function(S,id){return S.teams.find(x=>x.id===id)||(S.fxTmp&&S.fxTmp[id]
 // ---------- foreign leagues (data only; no squads, ratings are estimates; names are generic city-based) ----------
 // [code, en, ar, topRating, step, uclSlots, uelSlots, ueclSlots, suffixesEn, suffixesAr, [cityEn|cityAr...]]
 const FL=[
-['ENG','England','إنجلترا',87,1.5,4,2,1,['Royals','Harriers','Foresters','Guardians'],['رويالز','هاريرز','فوريسترز','جارديانز'],'London|لندن,Manchester|مانشستر,Liverpool|ليفربول,Birmingham|برمنجهام,Newcastle|نيوكاسل,Leeds|ليدز,Brighton|برايتون,Southampton|ساوثهامبتون,Leicester|ليستر,Nottingham|نوتنجهام,Sheffield|شيفيلد,Bristol|بريستول,Norwich|نورويتش,Burnley|بيرنلي,Coventry|كوفنتري,Derby|ديربي,Stoke|ستوك,Wolverhampton|وولفرهامبتون,Sunderland|سندرلاند,Hull|هال'],
-['ESP','Spain','إسبانيا',86,1.5,4,2,1,['Guardians','Mariners','Titans','Phoenix'],['جارديانز','مارينرز','تايتانز','فينيكس'],'Madrid|مدريد,Barcelona|برشلونة,Sevilla|إشبيلية,Valencia|فالنسيا,Bilbao|بلباو,San Sebastian|سان سيباستيان,Villarreal|فياريال,Vigo|فيجو,Malaga|مالقة,Zaragoza|سرقسطة,Getafe|خيتافي,Alicante|أليكانتي,Mallorca|مايوركا,Oviedo|أوفييدو,Pamplona|بامبلونا,Granada|غرناطة,Cadiz|قادس,Valladolid|بلد الوليد,Almeria|ألمرية,Girona|جيرونا'],
-['ITA','Italy','إيطاليا',85,1.5,4,2,1,['Phoenix','Vanguard','Falcons','Corsairs'],['فينيكس','فانجارد','فالكونز','كورسيرز'],'Milan|ميلان,Turin|تورينو,Rome|روما,Naples|نابولي,Genoa|جنوة,Florence|فلورنسا,Bergamo|بيرجامو,Bologna|بولونيا,Verona|فيرونا,Udine|أودينيزي,Cagliari|كالياري,Lecce|ليتشي,Parma|بارما,Empoli|إمبولي,Como|كومو,Palermo|باليرمو,Salerno|ساليرنو,Venice|البندقية,Sassuolo|ساسولو,Monza|مونزا'],
-['GER','Germany','ألمانيا',85,1.5,4,2,1,['Corsairs','Royals','Harriers','Foresters'],['كورسيرز','رويالز','هاريرز','فوريسترز'],'Munich|ميونخ,Dortmund|دورتموند,Leipzig|لايبزيج,Leverkusen|ليفركوزن,Frankfurt|فرانكفورت,Stuttgart|شتوتجارت,Hamburg|هامبورج,Bremen|بريمن,Cologne|كولن,Hanover|هانوفر,Freiburg|فرايبورج,Wolfsburg|فولفسبورج,Mainz|ماينز,Augsburg|أوجسبورج,Bochum|بوخوم,Berlin|برلين,Nuremberg|نورمبرج,Kiel|كيل'],
-['FRA','France','فرنسا',83,1.5,3,2,1,['Foresters','Guardians','Mariners','Titans'],['فوريسترز','جارديانز','مارينرز','تايتانز'],'Paris|باريس,Marseille|مارسيليا,Lyon|ليون,Monaco|موناكو,Lille|ليل,Nice|نيس,Rennes|رين,Lens|لانس,Nantes|نانت,Strasbourg|ستراسبورج,Toulouse|تولوز,Reims|ريمس,Montpellier|مونبلييه,Brest|بريست,Lorient|لوريان,Angers|أنجيه,Auxerre|أوكسير,Metz|ميتز'],
-['POR','Portugal','البرتغال',79,1.6,2,2,1,['Titans','Phoenix','Vanguard','Falcons'],['تايتانز','فينيكس','فانجارد','فالكونز'],'Lisbon|لشبونة,Porto|بورتو,Braga|براجا,Guimaraes|جيمارايش,Coimbra|كويمبرا,Faro|فارو,Setubal|سيتوبال,Funchal|فونشال,Vizela|فيزيلا,Aveiro|أفيرو,Leiria|ليريا,Chaves|شافيش,Arouca|أروكا,Estoril|إشتوريل,Famalicao|فاماليكاو,Boavista|بوافيستا,Tondela|تونديلا,Maia|مايا'],
-['NED','Netherlands','هولندا',78,1.6,2,2,1,['Falcons','Corsairs','Royals','Harriers'],['فالكونز','كورسيرز','رويالز','هاريرز'],'Amsterdam|أمستردام,Rotterdam|روتردام,Eindhoven|أيندهوفن,Alkmaar|ألكمار,Utrecht|أوتريخت,Enschede|إنشخيدة,Arnhem|أرنهيم,Groningen|خرونينجن,Heerenveen|هيرنفين,Zwolle|زفولي,Breda|بريدا,Tilburg|تيلبورج,Nijmegen|نايمخن,Almelo|ألميلو,Sittard|سيتارد,Venlo|فينلو,Waalwijk|والفيك,Leiden|ليدن'],
+['ENG','England','إنجلترا',87,1.5,4,2,1,['Royals','Harriers','Foresters','Guardians'],['رويالز','هاريرز','فوريسترز','جارديانز'],'London|لندن,Manchester|مانشستر,Liverpool|ليفربول,Birmingham|برمنجهام,Newcastle|نيوكاسل,Leeds|ليدز,Brighton|برايتون,North London|شمال لندن|85.5,Eastlands|إيستلاندز|86.5,Nottingham|نوتنجهام,Tottenham|توتنهام|81,Goodison|جوديسون|76,Fulham|فولهام|75,Selhurst|سيلهيرست|76,Coventry|كوفنتري,Brentford|برنتفورد|74,Bournemouth|بورنموث|75,Ipswich|إبسويتش|70,Sunderland|سندرلاند,Hull|هال'],
+['ESP','Spain','إسبانيا',86,1.5,4,2,1,['Guardians','Mariners','Titans','Phoenix'],['جارديانز','مارينرز','تايتانز','فينيكس'],'Madrid|مدريد,Barcelona|برشلونة,Sevilla|إشبيلية,Valencia|فالنسيا,Bilbao|بلباو,San Sebastian|سان سيباستيان,Villarreal|فياريال,Vigo|فيجو,Malaga|مالقة,Atletico|أتلتيكو|84,Getafe|خيتافي,Betis|بيتيس|78,Vallecas|فاييكاس|70,Vitoria|فيتوريا|69,Pamplona|بامبلونا,Elche|إلتشي|68,Cornella|كورنيلا|69,Levante|ليفانتي|68,Santander|سانتاندير|66,La Coruna|لا كورونيا|66'],
+['ITA','Italy','إيطاليا',85,1.5,4,2,1,['Phoenix','Vanguard','Falcons','Corsairs'],['فينيكس','فانجارد','فالكونز','كورسيرز'],'Milan|ميلان,Turin|تورينو,Rome|روما,Naples|نابولي,Genoa|جنوة,Florence|فلورنسا,Bergamo|بيرجامو,Bologna|بولونيا,San Siro|سان سيرو|85,Udine|أودينيزي,Cagliari|كالياري,Lecce|ليتشي,Parma|بارما,Lazio|لاتسيو|78,Como|كومو,Superga|سوبيرجا|74,Frosinone|فروزينوني|64,Venice|البندقية,Sassuolo|ساسولو,Monza|مونزا'],
+['GER','Germany','ألمانيا',85,1.5,4,2,1,['Corsairs','Royals','Harriers','Foresters'],['كورسيرز','رويالز','هاريرز','فوريسترز'],'Munich|ميونخ,Dortmund|دورتموند,Leipzig|لايبزيج,Leverkusen|ليفركوزن,Frankfurt|فرانكفورت,Stuttgart|شتوتجارت,Hamburg|هامبورج,Bremen|بريمن,Cologne|كولن,Gelsenkirchen|جيلزنكيرشن|73,Freiburg|فرايبورج,Sinsheim|زينسهايم|74,Mainz|ماينز,Augsburg|أوجسبورج,Gladbach|جلادباخ|74,Berlin|برلين,Paderborn|بادربورن|66,Elversberg|إلفرسبرغ|64'],
+['FRA','France','فرنسا',83,1.5,3,2,1,['Foresters','Guardians','Mariners','Titans'],['فوريسترز','جارديانز','مارينرز','تايتانز'],'Paris|باريس,Marseille|مارسيليا,Lyon|ليون,Monaco|موناكو,Lille|ليل,Nice|نيس,Rennes|رين,Lens|لانس,Le Havre|لو هافر|66,Strasbourg|ستراسبورج,Toulouse|تولوز,Charlety|شارلتي|68,Troyes|تروا|64,Brest|بريست,Lorient|لوريان,Angers|أنجيه,Auxerre|أوكسير,Le Mans|لو مان|63'],
+['POR','Portugal','البرتغال',79,1.6,2,2,1,['Titans','Phoenix','Vanguard','Falcons'],['تايتانز','فينيكس','فانجارد','فالكونز'],'Lisbon|لشبونة,Porto|بورتو,Braga|براجا,Guimaraes|جيمارايش,Alvalade|ألفالادي|78.5,Casa Pia|كازا بيا|66,Barcelos|باركيلوس|67,Funchal Nacional|فونشال ناسيونال|65,Maritimo|ماريتيمو|63,Ponta Delgada|بونتا ديلجادا|64,Viseu|فيزو|60,Alverca|ألفيركا|59,Arouca|أروكا,Estoril|إشتوريل,Famalicao|فاماليكاو,Vila do Conde|فيلا دو كوندي|62,Moreira|موريرا|63,Amadora|أمادورا|61'],
+['NED','Netherlands','هولندا',78,1.6,2,2,1,['Falcons','Corsairs','Royals','Harriers'],['فالكونز','كورسيرز','رويالز','هاريرز'],'Amsterdam|أمستردام,Rotterdam|روتردام,Eindhoven|أيندهوفن,Alkmaar|ألكمار,Utrecht|أوتريخت,Enschede|إنشخيدة,Deventer|ديفنتر|69,Groningen|خرونينجن,Heerenveen|هيرنفين,Zwolle|زفولي,Spangen|سبانجن|68,Tilburg|تيلبورج,Nijmegen|نايمخن,Kralingen|كرالينجن|63,Sittard|سيتارد,Leeuwarden|ليوواردن|60,The Hague|لاهاي|60,Velsen|فيلسن|58'],
 ['BEL','Belgium','بلجيكا',76,1.6,1,2,2,['Harriers','Foresters','Guardians','Mariners'],['هاريرز','فوريسترز','جارديانز','مارينرز'],'Brussels|بروكسل,Bruges|بروج,Ghent|خنت,Antwerp|أنتويرب,Liege|لييج,Genk|خينك,Charleroi|شارلروا,Leuven|لوفين,Mechelen|ميكلين,Kortrijk|كورتريك,Mons|مونس,Ostend|أوستند,Westerlo|فيستيرلو,Dender|دندر,Beveren|بيفرن,Cercle|سيركل'],
-['TUR','Turkey','تركيا',77,1.6,1,2,2,['Mariners','Titans','Phoenix','Vanguard'],['مارينرز','تايتانز','فينيكس','فانجارد'],'Istanbul|إسطنبول,Ankara|أنقرة,Izmir|إزمير,Trabzon|طرابزون,Bursa|بورصة,Konya|قونية,Antalya|أنطاليا,Kayseri|قيصري,Samsun|سامسون,Adana|أضنة,Rize|ريزا,Sivas|سيفاس,Gaziantep|غازي عنتاب,Alanya|ألانيا,Hatay|هاتاي,Eskisehir|إسكي شهير,Bodrum|بودروم,Mersin|مرسين'],
+['TUR','Turkey','تركيا',77,1.6,1,2,2,['Mariners','Titans','Phoenix','Vanguard'],['مارينرز','تايتانز','فينيكس','فانجارد'],'Istanbul|إسطنبول,Ankara|أنقرة,Izmir|إزمير,Trabzon|طرابزون,Kadikoy|قاضي كوي|76,Konya|قونية,Besiktas|بشيكتاش|74,Basaksehir|باشاك شهير|70,Samsun|سامسون,Eyup|أيوب|65,Rize|ريزا,Kasimpasa|قاسم باشا|64,Gaziantep|غازي عنتاب,Alanya|ألانيا,Kocaeli|كوجالي|63,Diyarbakir|ديار بكر|61,Erzurum|أرضروم|61,Corum|تشوروم|60'],
 ['SCO','Scotland','اسكتلندا',72,1.7,1,1,2,['Vanguard','Falcons','Corsairs','Royals'],['فانجارد','فالكونز','كورسيرز','رويالز'],'Glasgow|جلاسكو,Edinburgh|إدنبرة,Aberdeen|أبردين,Dundee|دندي,Inverness|إنفيرنس,Paisley|بيزلي,Kilmarnock|كيلمارنوك,Motherwell|ماذرويل,Livingston|ليفينجستون,Perth|بيرث,Falkirk|فالكيرك,Stirling|ستيرلنج'],
 ['GRE','Greece','اليونان',72,1.7,0,1,2,['Royals','Harriers','Foresters','Guardians'],['رويالز','هاريرز','فوريسترز','جارديانز'],'Athens|أثينا,Piraeus|بيريوس,Thessaloniki|سالونيك,Patras|باتراس,Volos|فولوس,Heraklion|هيراكليون,Larissa|لاريسا,Ioannina|يوانينا,Lamia|لاميا,Tripoli|تريبوليس,Serres|سيريس,Chania|خانيا'],
 ['AUT','Austria','النمسا',71,1.7,0,0,2,['Guardians','Mariners','Titans','Phoenix'],['جارديانز','مارينرز','تايتانز','فينيكس'],'Vienna|فيينا,Salzburg|سالزبورج,Graz|جراتس,Linz|لينز,Klagenfurt|كلاجنفورت,Innsbruck|إنسبروك,Wolfsberg|فولفسبورج,Altach|ألتاخ,Ried|ريد,Hartberg|هارتبرج'],
 ['SUI','Switzerland','سويسرا',71,1.7,0,0,2,['Phoenix','Vanguard','Falcons','Corsairs'],['فينيكس','فانجارد','فالكونز','كورسيرز'],'Zurich|زيورخ,Basel|بازل,Bern|برن,Lucerne|لوزيرن,Geneva|جنيف,Lugano|لوجانو,Sion|سيون,Winterthur|فينترتور,Thun|تون,Lausanne|لوزان'],
 ['CZE','Czechia','التشيك',70,1.7,0,0,1,['Corsairs','Royals','Harriers','Foresters'],['كورسيرز','رويالز','هاريرز','فوريسترز'],'Prague|براغ,Plzen|بلزن,Ostrava|أوسترافا,Liberec|ليبيريتس,Olomouc|أولوموتس,Brno|برنو,Jablonec|يابلونيتس,Mlada|ملادا'],
-['DEN','Denmark','الدنمارك',71,1.7,0,0,1,['Foresters','Guardians','Mariners','Titans'],['فوريسترز','جارديانز','مارينرز','تايتانز'],'Copenhagen|كوبنهاجن,Midtjylland|ميتيلاند,Brondby|برونبي,Aarhus|آرهوس,Odense|أودنسه,Randers|راندرز,Silkeborg|سيلكبورج,Aalborg|ألبورج'],
+['DEN','Denmark','الدنمارك',71,1.7,0,0,1,['Foresters','Guardians','Mariners','Titans'],['فوريسترز','جارديانز','مارينرز','تايتانز'],'Copenhagen|كوبنهاجن,Midtjylland|ميتيلاند,Brondby|برونبي,Aarhus|آرهوس,Odense|أودنسه,Randers|راندرز,Silkeborg|سيلكبورج,Farum|فارم|65'],
 ['CRO','Croatia','كرواتيا',70,1.7,0,0,1,['Titans','Phoenix','Vanguard','Falcons'],['تايتانز','فينيكس','فانجارد','فالكونز'],'Zagreb|زغرب,Split|سبليت,Rijeka|رييكا,Osijek|أوسييك,Varazdin|فاراجدين,Pula|بولا,Gorica|جوريتسا,Sibenik|شيبينيك'],
 ['SRB','Serbia','صربيا',70,1.7,0,0,1,['Falcons','Corsairs','Royals','Harriers'],['فالكونز','كورسيرز','رويالز','هاريرز'],'Belgrade|بلجراد,Novi Sad|نوفي ساد,Nis|نيش,Cacak|تشاتشاك,Kragujevac|كراجوييفاتس,Subotica|سوبوتيتسا,Vranje|فرانيه,Zlatibor|زلاتيبور'],
-['NOR','Norway','النرويج',70,1.7,0,0,1,['Harriers','Foresters','Guardians','Mariners'],['هاريرز','فوريسترز','جارديانز','مارينرز'],'Oslo|أوسلو,Bodo|بودو,Bergen|بيرجن,Trondheim|تروندهايم,Stavanger|ستافنجر,Tromso|ترومسو,Molde|مولده,Haugesund|هاوجسوند'],
-['SWE','Sweden','السويد',70,1.7,0,0,1,['Mariners','Titans','Phoenix','Vanguard'],['مارينرز','تايتانز','فينيكس','فانجارد'],'Stockholm|ستوكهولم,Gothenburg|جوتنبرج,Malmo|مالمو,Helsingborg|هلسنبورج,Norrkoping|نورشوبينج,Sundsvall|سوندسفال,Uppsala|أوبسالا,Halmstad|هالمستاد'],
+['NOR','Norway','النرويج',70,1.7,0,0,1,['Harriers','Foresters','Guardians','Mariners'],['هاريرز','فوريسترز','جارديانز','مارينرز'],'Oslo|أوسلو,Bodo|بودو,Bergen|بيرجن,Trondheim|تروندهايم,Stavanger|ستافنجر,Tromso|ترومسو,Molde|مولده,Lillestrom|ليلستروم|62'],
+['SWE','Sweden','السويد',70,1.7,0,0,1,['Mariners','Titans','Phoenix','Vanguard'],['مارينرز','تايتانز','فينيكس','فانجارد'],'Stockholm|ستوكهولم,Gothenburg|جوتنبرج,Malmo|مالمو,Hammarby|هامربي|66,Solna|سولنا|65,Hacken|هاكن|64,Boras|بوروس|63,Halmstad|هالمستاد'],
+["MLS", "United States (MLS)", "الولايات المتحدة (MLS)", 77, 1.0, 0, 0, 0, ["A", "B", "C", "D"], ["أ", "ب", "ج", "د"], "Miami|ميامي|77,Los Angeles|لوس أنجلوس|75,Seattle|سياتل,Cincinnati|سينسيناتي,Columbus|كولومبوس,Philadelphia|فيلادلفيا,San Diego|سان دييجو,Carson|كارسون,New York|نيويورك,Nashville|ناشفيل,Vancouver|فانكوفر,Minnesota|مينيسوتا,Charlotte|شارلوت,Orlando|أورلاندو,Atlanta|أتلانتا,Austin|أوستن,Kansas City|كانساس سيتي,Portland|بورتلاند,Houston|هيوستن,Dallas|دالاس,Toronto|تورونتو,Montreal|مونتريال,Chicago|شيكاغو,Foxborough|فوكسبورو,San Jose|سان خوسيه,Colorado|كولورادو,Salt Lake|سولت ليك,St. Louis|سانت لويس,Washington|واشنطن,Bronx|برونكس"],
+["KSA", "Saudi Arabia", "السعودية", 80, 1.0, 0, 0, 0, ["A", "B", "C", "D"], ["أ", "ب", "ج", "د"], "Riyadh|الرياض|81,Riyadh|الرياض|80,Jeddah|جدة|77,Jeddah|جدة|77,Khobar|الخبر|73,Dammam|الدمام|70,Riyadh|الرياض|70,Buraidah|بريدة|68,Majmaah|المجمعة|66,Saihat|سيهات|65,Hofuf|الهفوف|64,Riyadh|الرياض|63,Ar Rass|الرس|63,Abha|أبها|62,Diriyah|الدرعية|62,Neom|نيوم|64,Ar Rass|الرس|61,Harmah|حرمة|61"],
+["BRA", "Brazil", "البرازيل", 79, 0.9, 0, 0, 0, ["A", "B", "C", "D"], ["أ", "ب", "ج", "د"], "Rio|ريو|80,Palestra|باليسترا|80,Rio|ريو|77,Rio|ريو|76,Morumbi|موروبي|75,Itaquera|إيتاكيرا|75,Belo Horizonte|بيلو هوريزونتي|76,Belo Horizonte|بيلو هوريزونتي|74,Porto Alegre|بورتو أليجري|74,Porto Alegre|بورتو أليجري|74,Santos|سانتوس|70,Rio|ريو|71,Salvador|سالفادور|72,Curitiba|كوريتيبا|72,Braganca|براجانسا|70,Salvador|سالفادور|66,Curitiba|كوريتيبا|64,Mirassol|ميراسول|63,Chapeco|شابيكو|60,Belem|بيليم|60"],
+["ARG", "Argentina", "الأرجنتين", 79, 0.9, 0, 0, 0, ["A", "B", "C", "D"], ["أ", "ب", "ج", "د"], "Buenos Aires|بوينس آيرس|80,La Boca|لا بوكا|79,Avellaneda|أفيلانيدا|76,Avellaneda|أفيلانيدا|74,Boedo|بوينو|72,La Plata|لا بلاتا|76,Liniers|لينيرز|74,Lanus|لانوس|72,Cordoba|قرطبة|72,Rosario|روساريو|72,Rosario|روساريو|70,Parque Patricios|باركي باتريسيوس|70,La Paternal|لا بنتارنال|68,La Plata|لا بلاتا|66,Cordoba|قرطبة|68,Florencio Varela|فلورنسيو فاريلا|66,Vicente Lopez|فيسنتي لوبيز|66,Victoria|فيكتوريا|64,Banfield|بانفيلد|66,Barracas|باراكاس|62,Junin|خونين|62,Alta Cordoba|ألتا قرطبة|64,Santiago del Estero|سانتياجو ديل إستيرو|63,Santa Fe|سانتا في|64,Tucuman|توكومان|64,Mendoza|مندوزا|64,Mendoza|مندوزا|60,Mar del Plata|مار ديل بلاتا|60,Rio Cuarto|ريو كوارتو|58,Pompeya|بومبيا|60"],
+["MAR", "Morocco", "المغرب", 70, 0.8, 0, 0, 0, ["A", "B", "C", "D"], ["أ", "ب", "ج", "د"], "Casablanca|الدار البيضاء|71,Casablanca|الدار البيضاء|71,Rabat|الرباط|69,Berkane|بركان|69,Rabat|الرباط|65,Fez|فاس|64,Tangier|طنجة|63,El Jadida|الجديدة|62,Agadir|أغادير|61,Marrakech|مراكش|60,Meknes|مكناس|59,Tetouan|تطوان|59,Zemamra|زمامرة|57,Rabat|الرباط|56,Temara|تمارة|55,Tiznit|تيزنيت|55"],
+["UAE", "United Arab Emirates", "الإمارات", 70, 0.8, 0, 0, 0, ["A", "B", "C", "D"], ["أ", "ب", "ج", "د"], "Al Ain|العين|72,Dubai|دبي|71,Abu Dhabi|أبوظبي|68,Sharjah|الشارقة|68,Abu Dhabi|أبوظبي|68,Dubai|دبي|66,Dubai|دبي|62,Abu Dhabi|أبوظبي|62,Ruwais|الرويس|60,Ajman|عجمان|59,Kalba|كلباء|58,Khor Fakkan|خورفكان|57,Dubai|دبي|55,Hatta|حتا|55"],
+["QAT", "Qatar", "قطر", 69, 0.8, 0, 0, 0, ["A", "B", "C", "D"], ["أ", "ب", "ج", "د"], "Doha|الدوحة|70,Doha|الدوحة|69,Al Rayyan|الريان|66,Al Rayyan|الريان|66,Doha|الدوحة|63,Al Wakrah|الوكرة|62,Lusail|لوسيل|62,Madinat ash Shamal|مدينة الشمال|58,Doha|الدوحة|58,Al Shahaniya|الشحانية|57,Doha|الدوحة|57,Doha|الدوحة|56"],
 ];
 
 
 const FN={
-ENG:'Blues|بلوز,Reds|ريدز,Merseyside Reds|ريدز الميرسي,Villans|فيلانز,Magpies|ماجبايز,Whites|وايتس,Seagulls|سيجولز,Saints|سينتس,Foxes|فوكسز,Tricky Trees|تريكي تريز,Blades|بليدز,Robins|روبنز,Canaries|كاناريز,Clarets|كلاريتس,Sky Blues|سكاي بلوز,Rams|رامز,Potters|بوترز,Wolves|وولفز,Black Cats|بلاك كاتس,Tigers|تايجرز',
-ESP:'Blancos|بلانكوس,Blaugrana|بلاوجرانا,Sevillistas|سيفيستاس,Los Che|لوس تشي,Lions|ليونز,Txuri-Urdin|تشوري أوردين,Yellow Submarine|يلو سابمارين,Celestes|سيليستيس,Boquerones|بوكيرونيس,Maños|مانيوس,Azulones|أزولونيس,Herculanos|هيركولانوس,Bermellones|بيرميليونيس,Carbayones|كاربايونيس,Rojillos|روخيلوس,Nazaries|نازاريس,Cadistas|كاديستاس,Pucelanos|بوسيلانوس,Indalianos|إنداليانوس,Gironistes|جيرونيستس',
-ITA:'Rossoneri|روسونيري,Bianconeri|بيانكونيري,Giallorossi|جيالوروسي,Azzurri|أزوري,Grifoni|جريفوني,Viola|فيولا,Orobici|أوروبيتشي,Rossoblu|روسوبلو,Gialloblu|جيالوبلو,Zebrette|زيبريتي,Isolani|إيزولاني,Salentini|ساليتيني,Crociati|كروتشياتي,Toscani|توسكاني,Lariani|لارياني,Rosanero|روزانيرو,Granata|جرانات,Lagunari|لاجوناري,Neroverdi|نيروفيردي,Biancorossi|بيانكوروسي',
-GER:'Die Roten|الحمر,Schwarzgelben|الأصفر والأسود,Bullen|الثيران,Werkself|فيركسلف,Adler|النسور,Schwaben|شفابن,Dino|دينو,Werderaner|فيرديرانر,Geissböcke|الماعز,Rote 96|الحمر 96,Breisgauer|برايسجاور,Wölfe|الذئاب,Nullfünfer|نولفونفر,Fuggerstädter|فوجرشتادتر,Unabsteigbaren|الصامدون,Eiserne|الحديديون,Club|كلوب,Störche|اللقالق',
-FRA:'Red-Blues|الأحمر والأزرق,Phocéens|فوسيان,Gones|جونز,Monégasques|موناكسك,Dogues|دوج,Aiglons|إيجلون,Rouge et Noir|الأحمر والأسود,Sang et Or|الدم والذهب,Canaris|كناري,Alsaciens|الألزاسيون,Violets|البنفسج,Champenois|شامبنوا,Pailladins|بايادان,Pirates|القراصنة,Merlus|ميرلو,Scoistes|سكويست,Bourguignons|بورجينيون,Grenats|جرينا',
-POR:'Águias|إيجياس,Dragões|دراجويس,Guerreiros|جريريروس,Conquistadores|كونكيستادوريس,Briosa|بريوزا,Leões de Faro|ليونز فارو,Sadinos|ساديناس,Ilhéus|إيليوس,Vizelenses|فيزيلنسيس,Aurinegros|أورينجروس,Lis|ليس,Flavienses|فلافينسيس,Arouquenses|أروكنسيس,Canarinhos|كنارينيوس,Famalicenses|فاماليسنسيس,Axadrezados|أشادريزادوس,Auriverdes|أوريفيردس,Blue-Whites|الأزرق والأبيض',
-NED:'Godenzonen|جودنزونين,Feyenoorders|فاينورديرز,Boeren|بورين,Kaasboeren|كازبورين,Domstedelingen|دومستيدلنجن,Tukkers|توكرز,Superboeren|سوبربورين,Pride of the North|فخر الشمال,Friesians|فريزيانز,Blue-Whites|الأزرق والأبيض,Rood-Zwart|الأحمر والأسود,Reds|الحمر,Greens|الخضر,Yellow-Blues|الأصفر والأزرق,Fortunezen|فورتونزن,Yellow-Blacks|الأصفر والأسود,Reds|الحمر,Whites|البيض',
+ENG:'Blues|بلوز,Reds|ريدز,Merseyside Reds|ريدز الميرسي,Villans|فيلانز,Magpies|ماجبايز,Whites|وايتس,Seagulls|سيجولز,Gunners|جانرز,Citizens|سيتيزنز,Tricky Trees|تريكي تريز,Lilywhites|ليليوايتس,Toffees|توفيز,Cottagers|كوتيدجرز,Eagles|إيجلز,Sky Blues|سكاي بلوز,Bees|بيز,Cherries|شيريز,Tractor Boys|تراكتور بويز,Black Cats|بلاك كاتس,Tigers|تايجرز',
+ESP:'Blancos|بلانكوس,Blaugrana|بلاوجرانا,Sevillistas|سيفيستاس,Los Che|لوس تشي,Lions|ليونز,Txuri-Urdin|تشوري أوردين,Yellow Submarine|يلو سابمارين,Celestes|سيليستيس,Boquerones|بوكيرونيس,Colchoneros|كولتشونيروس,Azulones|أزولونيس,Verdiblancos|فيرديبلانكوس,Franjirrojos|فرانخيروخوس,Babazorros|بابازوروس,Rojillos|روخيلوس,Franjiverdes|فرانخيفيرديس,Periquitos|بيريكيتوس,Granotes|جرانوتيس,Racinguistas|راثينجيستاس,Deportivistas|ديبورتيفيستاس',
+ITA:'Rossoneri|روسونيري,Bianconeri|بيانكونيري,Giallorossi|جيالوروسي,Azzurri|أزوري,Grifoni|جريفوني,Viola|فيولا,Orobici|أوروبيتشي,Rossoblu|روسوبلو,Nerazzurri|نيراتزوري,Zebrette|زيبريتي,Isolani|إيزولاني,Salentini|ساليتيني,Crociati|كروتشياتي,Biancocelesti|بيانكوتشيليستي,Lariani|لارياني,Granata|جرانата,Canarini|كاناريني,Lagunari|لاجوناري,Neroverdi|نيروفيردي,Biancorossi|بيانكوروسي',
+GER:'Die Roten|الحمر,Schwarzgelben|الأصفر والأسود,Bullen|الثيران,Werkself|فيركسلف,Adler|النسور,Schwaben|شفابن,Dino|دينو,Werderaner|فيرديرانر,Geissböcke|الماعز,Knappen|كنابن,Breisgauer|برايسجاور,Kraichgauer|كرايشجاور,Nullfünfer|نولفونفر,Fuggerstädter|فوجرشتادتر,Fohlen|فولن,Eiserne|الحديديون,Ostwestfalen|أوستفالن,Saarlander|سارلاندر',
+FRA:'Red-Blues|الأحمر والأزرق,Phocéens|فوسيان,Gones|جونز,Monégasques|موناكسك,Dogues|دوج,Aiglons|إيجلون,Rouge et Noir|الأحمر والأسود,Sang et Or|الدم والذهب,Ciel et Marine|سيل إيه مارين,Alsaciens|الألزاسيون,Violets|البنفسج,Parisiens|باريزيان,Aubois|أوبوا,Pirates|القراصنة,Merlus|ميرلو,Scoistes|سكويست,Bourguignons|بورجينيون,Manceaux|مانسو',
+POR:'Águias|إيجياس,Dragões|دراجويس,Guerreiros|جريريروس,Conquistadores|كونكيستادوريس,Leoes|ليويس,Gansos|جانسوس,Galos|جالوس,Alvinegros|ألفينيجروس,Verde-Rubros|فيردي روبروس,Acorianos|أكوريانوس,Academicos|أكاديميكوس,Ribatejanos|ريباتيجانوس,Arouquenses|أروكنسيس,Canarinhos|كنارينيوس,Famalicenses|فاماليسنسيس,Rioavistas|ريوأفيستاس,Moreirenses|موريرينسيس,Tricolores|تريكولوريس',
+NED:'Godenzonen|جودنزونين,Feyenoorders|فاينورديرز,Boeren|بورين,Kaasboeren|كازبورين,Domstedelingen|دومستيدلنجن,Tukkers|توكرز,Eagles|النسور,Pride of the North|فخر الشمال,Friesians|فريزيانز,Blue-Whites|الأزرق والأبيض,Kasteelheren|كاستيلهيرين,Reds|الحمر,Greens|الخضر,Kralingers|كرالينجرز,Fortunezen|فورتونزن,Cambuurders|كامبورديرز,Hagenaars|هاخيناروس,Telstarianen|تيلستاريانين',
 BEL:'Mauves|الموف,Blauw-Zwart|الأزرق والأسود,Buffalos|الجاموس,Great Old|العجوز العظيم,Rouches|الروش,Smurfs|السنافر,Zebras|الحمر الوحشية,Whites|البيض,Malinwa|مالينوا,Kerels|كيريلز,Dragons|التنانين,Seagulls|النوارس,Kemphanen|الديوك,Lions|الأسود,Waaslanders|فاسلاندرز,Green-Blacks|الأخضر والأسود',
-TUR:'Cim Bom|جيم بوم,Baskent|العاصمة,Gulf Boys|أولاد الخليج,Black Sea Storm|عاصفة البحر الأسود,Green Crocodiles|التماسيح الخضر,Eagles|النسور,Red Foxes|الثعالب الحمر,Red-Yellows|الأحمر والأصفر,Red Lightning|الصاعقة الحمراء,Sky Blues|السماوي,Tea Boys|أولاد الشاي,Brave Ones|الشجعان,Panthers|الفهود,Orange|البرتقالي,Wolves|الذئاب,Lions|الأسود,Sailors|البحارة,Harbor|الميناء',
+TUR:'Cim Bom|جيم بوم,Baskent|العاصمة,Gulf Boys|أولاد الخليج,Black Sea Storm|عاصفة البحر الأسود,Canaries|كاناريز,Eagles|النسور,Black Eagles|النسور السود,Orange Stars|النجوم البرتقالية,Red Lightning|الصاعقة الحمراء,Golden Horn|القرن الذهبي,Tea Boys|أولاد الشاي,Pasha Boys|أولاد الباشا,Panthers|الفهود,Orange|البرتقالي,Green Blacks|الأخضر والأسود,Amed Sons|أبناء آمد,Snow Sons|أبناء الثلج,Chickpeas|الحمص',
 SCO:'Hoops|هوبس,Jambos|جامبوز,Dons|دونز,Dark Blues|الأزرق الغامق,Caley|كالي,Buddies|بادييز,Killie|كيلي,Steelmen|رجال الصلب,West Lions|ليونز,Saints|سينتس,Bairns|بيرنز,Binos|بينوز',
 GRE:'Clover|البرسيم,Reds|الحمر,Double Eagles|النسر ذو الرأسين,Purples|البنفسج,Argonauts|الأرجونوت,Cretans|الكريتيون,Thessalians|التساليون,Epirotes|الإبيروسيون,Blues|الأزرق,Arcadians|الأركاديون,Macedonians|المقدونيون,Venetians|البنادقة',
 AUT:'Violets|البنفسج,Bulls|الثيران,Blackies|السود,Blues|الأزرق,Carinthians|الكارينثيون,Tyroleans|التيروليون,Lavanttalers|اللافانتال,Rheindorfers|الراين,Innviertlers|الإنفيرتل,Styrians|الستيريون',
 SUI:'Lions|الأسود,Rotblau|الأحمر والأزرق,Yellows|الأصفر,Blue-Whites|الأزرق والأبيض,Servettiens|السيرفيت,Ticinesi|التيتشينو,Valaisans|الفاليه,Eulachtalers|الإيولاخ,Oberlanders|الأوبرلاند,Vaudois|الفود',
 CZE:'Reds|الحمر,Pilsners|البيلزنرز,Miners|عمال المناجم,Bohemians|البوهيميون,Sigma|سيجما,Lions|الأسود,Glassmen|رجال الزجاج,Carmakers|صناع السيارات',
-DEN:'Lions|الأسود,Wolves|الذئاب,Yellows|الأصفر,Old Lady|السيدة العجوز,Funen Kings|ملوك فيون,Red-Whites|الأحمر والأبيض,Reds|الحمر,North Reds|حمر الشمال',
+DEN:'Lions|الأسود,Wolves|الذئاب,Yellows|الأصفر,Old Lady|السيدة العجوز,Funen Kings|ملوك فيون,Red-Whites|الأحمر والأبيض,Reds|الحمر,Wolves of Farum|ذئاب فارم',
 CRO:'Blues|الأزرق,Whites|البيض,Armada|الأرمادا,Slavonians|السلافون,Dragons|التنانين,Istrians|الإستريون,Blues|الأزرق,Sea Dogs|كلاب البحر',
 SRB:'Red Stars|النجوم الحمر,Vojvodina|فويفودينا,Radnicki|رادنيتشكي,Borac|بوراك,Lions|الأسود,Spartacus|سبارتاكوس,Dragons|التنانين,Golden|الذهبي',
-NOR:'Vikings|الفايكنج,Arctic|القطبي,Fire|النار,Troillongan|الترويلونجان,Oilmen|رجال النفط,Northern Lights|الشفق,Romsdal|الرومسدال,Haugalanders|الهاوجالاند',
-SWE:'Capital Blues|زرق العاصمة,Blue-Whites|الأزرق والأبيض,Sky Blues|السماوي,Allsvenskan Reds|الحمر,Peking|بكين,Medelpaders|الميدلباد,Upplanders|الأوبلاند,Hallanders|الهالاند'
+NOR:'Vikings|الفايكنج,Arctic|القطبي,Fire|النار,Troillongan|الترويلونجان,Oilmen|رجال النفط,Northern Lights|الشفق,Romsdal|الرومسدال,Yellows|الأصفر',
+SWE:'Capital Blues|زرق العاصمة,Blue-Whites|الأزرق والأبيض,Sky Blues|السماوي,Bajen|بايين,Black Yellows|الأسود والأصفر,Yellow-Blacks|الأصفر والأسود,Elfsborgare|إلفسبورجاري,Hallanders|الهالاند',
+MLS:"Herons|الطيور,Black & Gold|الأسود والذهبي,Rave Green|الأخضر,Orange & Blue|البرتقالي والأزرق,Crew|الطاقم,Union|الاتحاد,Surf|الأمواج,Galaxy|جالاكسي,Red Bulls|الثيران الحمراء,Music City|مدينة الموسيقى,Whitecaps|وايتكابس,Loons|لونز,Crown|التاج,Lions|الأسود,Five Stripes|الخمس خطوط,Verde|فيردي,Wizards|ويزاردز,Timbers|تيمبرز,Dynamo|دينامو,Hoops|هوبس,Reds|ريدز,Impact|إمباكت,Fire|النار,Revs|ريفز,Quakes|كويكس,Rapids|رابيدز,Claret & Cobalt|العنابي والكوبالت,Arch|القوس,Black-and-Red|الأسود والأحمر,Pigeons|الحمام",
+KSA:"Blue Wave|الزعيم,Yellow Knights|العالمي,Tigers|العميد,Royals|الملكي,Orange|البرتقالي,Pride of the East|فخر الشرق,Lions|الليوث,Yellow Eagles|العميد الأصفر,Fayha|الفيحاء,Gulf|الخليج,Fateh|الفتح,Red Club|الأحمر,Kholood|الخلود,Mountain|الجبل,Historic|التاريخي,Neom|نيوم,Hazem|الحزم,Faisaly|الفيصلي",
+BRA:"Red-Blacks|الأحمر والأسود,Verdao|فيردان,Glorioso|جلوريوسو,Tricolor|تريكولور,Tricolor|تريكولور,Timao|تيماو,Galo|جالو,Raposa|الثعلب,Tricolor Gaucho|التريكولور,Colorado|كولورادو,Peixe|السمكة,Gigante da Colina|العملاق,Esquadrao|الفرقة,Furacao|الإعصار,Massa Bruta|ماسا,Leao|الأسد,Coxa|كوكسا,Leao Amarelo|الأسد الأصفر,Verdao do Oeste|الفيردان,Leao Azul|الأسد الأزرق",
+ARG:"Millonarios|المليونيرية,Xeneizes|الجينيز,Academy|الأكاديمية,Red Devils|الشياطين الحمر,Ciclon|السيكلون,Pincha|البينتشا,Fortin|الحصن,Granate|العنابي,Matador|ماتادور,Canallas|كانياس,Leprosos|ليبروسوس,Globo|الجلوبو,Bicho|البيتشو,Lobo|الذئب,Pirates|القراصنة,Halcon|الصقر,Calamar|الحبار,Matador del Norte|الماتادور,Taladro|التالادرو,Guapo|جوابو,Verde|الأخضر,Gloria|الجلوريا,Ferroviario|الفيروفياريو,Tatengue|التاتينجي,Decano|الديكانو,Leprosa|ليبروسا,Lobo Mendocino|الذئب,Tiburon|القرش,Celeste|السماوي,Malevo|ماليفو",
+MAR:"Reds|الأحمر,Greens|الأخضر,Army|الجيش,Orange|البرتقالي,Fath|الفتح,Maghreb|المغرب,Ittihad|الاتحاد,Difaa|الدفاع,Hassania|الحسنية,Kawkab|الكوكب,Meknes|المكناسي,Moghreb|المغرب,Zemamra|الرجاء,UTS|اتحاد السويسي,Temara|تمارة,Amal|الأمل",
+UAE:"Boss|الزعيم,Knights|فرسان,Wahda|الوحدة,King|الملك,Jazira|الجزيرة,Wasl|الوصل,Nasr|النصر,Baniyas|بني ياس,Dhafra|الظفرة,Orange|البرتقالي,Ittihad|الاتحاد,Khor|الخور,United|يونايتد,Hatta|حتا",
+QAT:"Zaeem|الزعيم,Knights|الفرسان,Gharafa|الغرافة,Rayyan|الريان,Arabi|العربي,Wakrah|الوكرة,Lusail|لوسيل,Shamal|الشمال,Ahli|الأهلي,Shahaniya|الشحانية,Qatar SC|قطر,Sailiya|السيلية"
 };
 const FCOL=['#c0392b','#2255cc','#1aa56b','#e0a100','#7b3fe4','#0aa3b8','#d35400','#8e44ad','#2e8b57','#b03060','#3a7bd5','#7f8c8d','#e67e22','#16a085','#c2185b','#5d6d7e'];
 G.foreignBuild=function(){
  if(G._fb)return G._fb;const clubs=[],leagues=[];const codes=new Set();
  FL.forEach((L,li)=>{const cities=L[10].split(',');const ids=[];
-  cities.forEach((c,i)=>{const [en,ar]=c.split('|');const k=i%L[8].length;
-   let code=en.replace(/[^A-Za-z]/g,'').slice(0,3).toUpperCase();if(codes.has(code))code=L[0].slice(0,1)+code.slice(0,2);while(codes.has(code))code=code.slice(0,2)+String.fromCharCode(65+codes.size%26);codes.add(code);
-   const rt=L[3]-L[4]*i;const id='F'+clubs.length;
+  cities.forEach((c,i)=>{const [en,ar,rx]=c.split('|');const k=i%L[8].length;
+   let code=en.replace(/[^A-Za-z]/g,'').slice(0,3).toUpperCase();if(codes.has(code))code=L[0].slice(0,1)+code.slice(0,2);for(let q=0;codes.has(code);q++)code=code.slice(0,2)+String.fromCharCode(65+(codes.size+q)%26)+(q>=26?String(q-26):'');codes.add(code);
+   const rt=rx?+rx:L[3]-L[4]*i;const id='F'+clubs.length;
    const nk=FN[L[0]]&&FN[L[0]].split(',')[i];const nn=nk?nk.split('|'):null;
    clubs.push({id,cc:L[0],code,en:en+' '+(nn?nn[0]:L[8][k]),ar:ar+' '+(nn?nn[1]:L[9][k]),nick:!!nn,rt,base:Math.round((74+(rt-74)*.56)*10)/10,color:FCOL[(li*7+i*3)%FCOL.length]});ids.push(id)});
-  leagues.push({cc:L[0],en:L[1],ar:L[2],ucl:L[5],uel:L[6],uecl:L[7],ids})});
+  leagues.push({cc:L[0],en:L[1],ar:L[2],ucl:L[5],uel:L[6],uecl:L[7],ids,ext:!(L[5]+L[6]+L[7])});ids.forEach(i=>{clubs[+i.slice(1)].ext=!(L[5]+L[6]+L[7])})});
  return G._fb={clubs,leagues,byId:Object.fromEntries(clubs.map(c=>[c.id,c]))}};
 G.fxInit=function(S){
  if(S.fx)return S.fx;const B=G.foreignBuild();const r=G.rng((S.seed*7919+13)>>>0);
@@ -1294,7 +1321,7 @@ G.fxSeason=function(S){ // simulate every foreign league for season S.season (do
  const B=G.foreignBuild(),fx=G.fxInit(S);const r=G.rng((S.seed*31+S.season*977+5)>>>0);
  B.leagues.forEach(L=>{const sc=L.ids.map(id=>({id,s:G.fxBase(S,id)+(r()+r()+r()-1.5)*5.2}));sc.sort((a,b)=>b.s-a.s);fx.tables[L.cc]=sc.map(x=>x.id);
   const cs=L.ids.map(id=>({id,s:G.fxBase(S,id)+(r()+r()+r()-1.5)*9}));cs.sort((a,b)=>b.s-a.s);fx.cupw[L.cc]=cs[0].id});
- B.clubs.forEach(c=>{const f=fx.form[c.id];fx.form[c.id]=Math.round(Math.max(-5,Math.min(5,f*.7+(r()-.5)*3))*10)/10});
+ B.clubs.forEach(c=>{const f=fx.form[c.id]||0;fx.form[c.id]=Math.round(Math.max(-5,Math.min(5,f*.7+(r()-.5)*3))*10)/10});
  fx.season=S.season;return fx};
 G.userRank=function(S){ // our league order: last completed season table if present, else by base rating
  const t=S.lastTable;if(t&&t.length>=7)return t.slice();return S.teams.map(x=>x).sort((a,b)=>b.base-a.base).map(x=>x.id)};
@@ -1303,18 +1330,18 @@ G.qualify=function(S){ // returns {ucl,uel,uecl} each 36 ids (T* ours, F* foreig
  const used=new Set(),out={ucl:[],uel:[],uecl:[]};const take=(k,id)=>{if(!id||used.has(id)||out[k].length>=36)return false;used.add(id);out[k].push(id);return true};
  const ours=G.userRank(S);
  ours.slice(0,4).forEach(id=>take('ucl',id));
- B.leagues.forEach(L=>{fx.tables[L.cc].slice(0,L.ucl).forEach(id=>take('ucl',id))});
+ B.leagues.forEach(L=>{(fx.tables[L.cc]||[]).slice(0,L.ucl).forEach(id=>take('ucl',id))});
  const fill=(k,list,n)=>{let c=0;for(const id of list){if(c>=n)break;if(!used.has(id)&&take(k,id))c++}};
  // UEL: ours 5-6 (+7), then league UEL slots, then cup winners (if not already in), fill later
  const cw=S.lastCup&&!ours.slice(0,4).includes(S.lastCup)?S.lastCup:null;
  { // UEL: our cup winner first (if not already in the top competition), then best of the rest; UECL: next one
   const pool=[].concat(cw?[cw]:[],ours.slice(4),ours.slice(0,4).length?[]:[]);let c=0;for(const id of pool){if(c>=2)break;if(!used.has(id)&&take('uel',id))c++}}
- B.leagues.forEach(L=>fill('uel',fx.tables[L.cc],L.uel));
- B.leagues.forEach(L=>{if(out.uel.length<36)take('uel',fx.cupw[L.cc])});
+ B.leagues.forEach(L=>fill('uel',fx.tables[L.cc]||[],L.uel));
+ B.leagues.forEach(L=>{if(out.uel.length<36)!L.ext&&take('uel',fx.cupw[L.cc])});
  fill('uecl',ours.slice(4),1);
- B.leagues.forEach(L=>fill('uecl',fx.tables[L.cc],L.uecl));
+ B.leagues.forEach(L=>fill('uecl',fx.tables[L.cc]||[],L.uecl));
  // top up to 36 each from best remaining clubs of the strongest leagues (by rating+form)
- const rest=B.clubs.map(c=>c.id).filter(id=>!used.has(id)).sort((a,b)=>G.fxBase(S,b)-G.fxBase(S,a));
+ const rest=B.clubs.filter(c=>!c.ext).map(c=>c.id).filter(id=>!used.has(id)).sort((a,b)=>G.fxBase(S,b)-G.fxBase(S,a));
  const rnk=ours.slice(7).filter(id=>!used.has(id));
  ['ucl','uel','uecl'].forEach(k=>{
   while(out[k].length<36){const cand=rest.find(id=>!used.has(id));if(cand)take(k,cand);else{const o=rnk.find(id=>!used.has(id));if(!o)break;take(k,o)}}});
@@ -1434,6 +1461,11 @@ G.fxTeam=function(S,id){
  const r=G.rng((S.seed*977+S.season*131+num*7919)>>>0);
  const t={id,name:c.en,code:c.code,color:c.color,base,pl:[],formation:'4-3-3',lineup:[],bench:[],tac:{ment:2,press:2,line:1},fin:{tr:0,wage:0,cash:0},fx:1};
  const nats=[I.NATS[Math.floor(r()*I.NATS.length)],I.NATS[Math.floor(r()*I.NATS.length)]];
+ const ep=G._eu&&G._eu[num];
+ if(ep&&ep.length){ // personal data pack: real squad, ratings are estimates; loan players stay in the club's list but never play for it
+  ep.forEach((q,k)=>{const rr=G.rng((S.seed*31+num*101+k*7)>>>0);const p=I.mkPlayer(rr,'Z'+num+'_'+k,q.pos,q.ovr,'eng',id,q.age);p.n=q.n;delete p.ar;p.nat=q.nat||'eng';p.fit=92;if(q.loan)p.onLoan=1;p.ovr=q.ovr;S.players[p.id]=p;t.pl.push(p.id)});
+  const act=t.pl.map(x=>S.players[x]).filter(p=>!p.onLoan).sort((a,b)=>b.ovr-a.ovr).slice(0,11);t.base=act.length?Math.round(act.reduce((a,p)=>a+p.ovr,0)/act.length*10)/10:base;
+  S.fxTmp[id]=t;G.autoLineup(S,t);return t}
  I.SQUAD.forEach((pos,k)=>{const cnt=I.SQUAD.slice(0,k).filter(x=>x===pos).length;
   const starter=pos==='GK'?cnt===0:pos==='CB'?cnt<2:['LB','RB','DM','LW','RW','AM'].includes(pos)?cnt===0:pos==='CM'?cnt<2:cnt<1;
   const ovr=base-(starter?(r()*5-2):(5+cnt*2.2+r()*5))+(r()<.1?4:0);
@@ -1569,12 +1601,12 @@ function load(){try{const s=localStorage.getItem(SAVE);if(s){S=JSON.parse(s);ret
 function autosave(){if(S&&S.settings.autosave)save(false)}
 const MENU=[['home','⌂'],['cup','◉'],['euro','★'],['squad','☷'],['tactics','▦'],['table','≡'],['transfers','⇄'],['finance','$'],['calendar','▤']];
 function go(screen,p){if(S&&(screen==='home'||screen==='inbox'))G.inboxTick(S);ui.screen=screen;ui.p=p||{};ui.drawer=false;ui.sheet=null;render();window.scrollTo(0,0)}
-function title(){if(ui.screen==='club')return AR()?'النادي':'Club';const k={euro:'euro',cup:'cup',home:'home',squad:'squad',tactics:'tactics',table:'table',transfers:'transfers',finance:'finance',settings:'settings',player:'squad',calendar:'calendar',inbox:'inbox',skills:'skills',fac:'finance',loan:'squad',loanin:'transfers',renew:'squad',bid:'transfers',match:'match',season:'endseason'}[ui.screen];return T(k||'home')}
-function render(){G._ov=(S&&S.ov)||null;
+function title(){if(ui.screen==='club')return AR()?'النادي':'Club';if(ui.screen==='world')return AR()?'كل الدوريات':'All leagues';const k={euro:'euro',cup:'cup',home:'home',squad:'squad',tactics:'tactics',table:'table',transfers:'transfers',finance:'finance',settings:'settings',player:'squad',calendar:'calendar',inbox:'inbox',skills:'skills',fac:'finance',loan:'squad',loanin:'transfers',renew:'squad',bid:'transfers',match:'match',season:'endseason'}[ui.screen];return T(k||'home')}
+function render(){G._ov=(S&&S.ov)||null;{const ec=getEu();G._eu=ec?ec.map:null}
  const root=$('#root');
  if(!S){root.innerHTML=newGameView();document.documentElement.dir=L()==='ar'?'rtl':'ltr';return}
  const t=ut();let body='';root.className=ui.screen==='match'?'':'rl';
- try{body=({euro:euroV,cup:cupV,home:homeV,inbox:inboxV,skills:skillsV,squad:squadV,tactics:tacV,table:tableV,transfers:trV,finance:finV,calendar:calV,fac:facV,loan:loanV,loanin:loaninV,settings:setV,player:playerV,club:clubV,bid:bidV,renew:renewV,match:matchShell,season:seasonV})[ui.screen]()}catch(e){body='<div class="pg"><div class="card">UI error: '+e.message+'</div></div>';console.error(e)}
+ try{body=({euro:euroV,cup:cupV,home:homeV,inbox:inboxV,skills:skillsV,squad:squadV,tactics:tacV,table:tableV,transfers:trV,finance:finV,calendar:calV,fac:facV,loan:loanV,loanin:loaninV,settings:setV,player:playerV,club:clubV,world:worldV,bid:bidV,renew:renewV,match:matchShell,season:seasonV})[ui.screen]()}catch(e){body='<div class="pg"><div class="card">UI error: '+e.message+'</div></div>';console.error(e)}
  const inMatch=ui.screen==='match';
  root.innerHTML=`<div class="top"><button class="ib" data-act="drawer">☰</button><div class="ttl">${title()}<div class="sub">${bd(tn(t))} · <bdi>${G.fmtDay(G.today(S),AR())}</bdi></div></div><div class="coins">${money(t.fin.tr)}</div></div>
  ${window.__nostore?'<div class="card" style="margin:8px;border-color:#e67e22">'+(AR()?'تنبيه: المتصفح مش سامح بالحفظ هنا. اللعبة هتشتغل بس هتضيع لو قفلت الصفحة. افتحها من رابط الموقع.':'Warning: this browser blocks saving here. Progress is lost when you close the page.')+'</div>':''}${body}
@@ -1589,13 +1621,17 @@ function render(){G._ov=(S&&S.ov)||null;
 const PKEY='mgr_pack';
 function getPack(){try{const r=localStorage.getItem(PKEY);if(!r)return null;const c=G.cleanPack(r);return c.ok?c.pack:null}catch(e){return null}}
 let _CLpack=undefined;
+const EKEY='mgr_eupack';
+function getEu(){try{const r=localStorage.getItem(EKEY);if(!r)return null;const c=G.cleanEuPack(r);return c.ok?c:null}catch(e){return null}}
+function euCard(){const c=getEu();const msg=ui.euMsg||'';
+ return`<div class="card" id="euCard"><h4>${AR()?'حزمة لاعيبة أوروبا (اختياري)':'European squads pack (optional)'}</h4>${c?`<div class="kv"><span>${AR()?'أندية / لاعيبة / معارين':'Clubs / players / on loan'}</span><b><bdi dir="ltr">${c.clubs} / ${c.players} / ${c.loans}</bdi></b></div>${c.source?`<div class="hint" style="margin:6px 0">${AR()?'المصدر':'Source'}: ${bd(c.source)}${c.license?' · '+bd(c.license):''}</div>`:''}<div class="hint" style="margin:6px 0">${AR()?'التقييمات تقديرية (من الشهرة والمركز والسن ومستوى النادي)، مش رسمية. بتنطبق فوراً على الأندية الأوروبية في الماتشات وصفحة النادي.':'Ratings are estimates (fame, position, age, club level), not official. Applies right away to European clubs in matches and club pages.'}</div><button class="btn d w" data-act="eurm" id="euRm">${AR()?'شيل الحزمة':'Remove pack'}</button>`:`<div class="hint" style="margin:0 0 8px">${AR()?'اختار ملف حزمة لاعيبة الأندية الأوروبية (JSON). من غيرها التشكيلات مولدة.':'Pick a European squads pack file (JSON). Without it squads are generated.'}</div><label class="btn p w" style="display:block;text-align:center">${AR()?'اختار ملف الحزمة':'Choose pack file'}<input type="file" id="euFile" accept=".json,application/json" style="display:none"></label>`}${msg?`<div class="hint" id="euMsg" style="margin-top:8px;color:var(--gold)">${msg}</div>`:''}</div>`}
 function packCard(){const pk=getPack();const msg=ui.packMsg||'';
  return`<div class="card" id="packCard"><h4>${AR()?'حزمة أسماء (اختياري)':'Names pack (optional)'}</h4>${pk?`<div class="kv"><span>${AR()?'الحزمة المحملة':'Loaded'}</span><b>${bd(pk.title||'-')}</b></div><div class="kv"><span>${AR()?'أندية / لاعيبة':'Clubs / players'}</span><b><bdi dir="ltr">${pk.clubs.length} / ${pk.clubs.reduce((a,c)=>a+c.players.length,0)}</bdi></b></div>${pk.source?`<div class="hint" style="margin:6px 0">${AR()?'المصدر':'Source'}: ${bd(pk.source)}${pk.license?' · '+bd(pk.license):''}</div>`:''}${pk.ratings==='estimated'?`<div class="hint" style="margin:6px 0">${AR()?'التقييمات في الحزمة تقديرية (محسوبة من بيانات مفتوحة، مش رسمية).':'Ratings in this pack are estimates (from open data), not official.'}</div>`:''}<div class="hint" style="margin:6px 0">${AR()?'الحزمة بتنطبق على اللعبة الجديدة بس. الحفظ القديم مش بيتغير.':'Applies to new games only. Existing saves are not changed.'}</div><button class="btn d w" data-act="packrm" id="packRm">${AR()?'شيل الحزمة':'Remove pack'}</button>`:`<div class="hint" style="margin:0 0 8px">${AR()?'اختار ملف حزمة (JSON) من جهازك عشان أسماء الأندية واللاعيبة تتغير في اللعبة الجديدة. من غير حزمة اللعبة بأسماء مولدة.':'Pick a pack file (JSON) from your device to change club and player names in a new game. Without a pack the game uses generated names.'}</div><label class="btn p w" style="display:block;text-align:center">${AR()?'اختار ملف الحزمة':'Choose pack file'}<input type="file" id="packFile" accept=".json,application/json" style="display:none"></label>`}${msg?`<div class="hint" id="packMsg" style="margin-top:8px;color:var(--gold)">${msg}</div>`:''}</div>`}
 let _CL=null;function CL(){const pk=getPack();const key=pk?JSON.stringify(pk).length+':'+pk.title:'';if(_CLpack!==key){_CL=null;_CLpack=key}if(!_CL){const s=G.newGame(1,0,pk);G._ov=s.ov||null;_CL=s.teams.map(t=>({code:t.code,name:t.name,color:t.color,base:G.teamOvr(s,t),tr:t.fin.tr}))}return _CL}
 function newGameView(){
  return`<div class="pg"><div class="big" style="margin:10px 0">${T('newgame')}</div><div class="hint">${T('choose')}</div><div class="sp"></div>
  <div class="seg"><button data-act="lang" data-v="ar" class="${L()==='ar'?'on':''}">العربية</button><button data-act="lang" data-v="en" class="${L()==='en'?'on':''}">English</button></div><div class="sp"></div>
- ${packCard()}<div class="sp"></div>
+ ${packCard()}<div class="sp"></div>${euCard()}<div class="sp"></div>
  <div class="card" id="clubs">${CL().map((c,i)=>`<div class="row" data-act="newgame" data-i="${i}"><span style="width:14px;height:14px;border-radius:50%;background:${c.color}"></span><div><div class="nm">${L()==='ar'?G.clubAr(c.code):c.name}</div><div class="mt">OVR ${c.base} · ${money(c.tr)}</div></div><div class="rt" style="margin-inline-start:auto"><button class="btn s p">${T('start')}</button></div></div>`).join('')}</div></div>`}
 // ---------- home ----------
 const SKN={neg:['التفاوض','Negotiation'],scout:['الاستكشاف','Scouting'],train:['التدريب','Training'],med:['الطب والتأهيل','Medical'],tac:['التكتيك','Tactics'],mot:['التحفيز','Motivation'],fin:['الإدارة المالية','Finance'],youth:['تطوير المواهب الشابة','Youth development'],vet:['رعاية الكبار','Veterans']};
@@ -1658,6 +1694,12 @@ function euAfterMsg(c,fx,res){const k=AR()?G.EU_NAME[fx.k][0]:G.EU_NAME[fx.k][1]
  const tie=Object.values(c.ties).flat().find(t=>t.m.some(([si,mi])=>si===fx.si&&mi===fx.mi));
  if(tie&&tie.w){if(tie.w===S.user)return k+(fx.stage==='f'?(AR()?': انت البطل!':': You won it!'):(AR()?': عديت للدور اللي بعده':': Through to the next round'));return k+(AR()?': خرجت':': Knocked out')}
  return k+(AR()?': استنى ماتش الإياب':': Second leg next')}
+function worldV(){
+ const B=G.foreignBuild();const fx=S.fx||{};const k=ui.tab.wl||B.leagues[0].cc;const L=B.leagues.find(x=>x.cc===k)||B.leagues[0];
+ const tb=(fx.tables&&fx.tables[L.cc]&&fx.tables[L.cc].length===L.ids.length)?fx.tables[L.cc]:L.ids.slice().sort((a,b)=>G.fxBase(S,b)-G.fxBase(S,a));
+ const rows=tb.map((id,i)=>{const c=B.byId[id];const real=G._eu&&G._eu[+id.slice(1)];return`<div class="kv" data-act="club" data-id="${id}" style="padding:9px 6px;border-top:1px solid rgba(255,255,255,.06);cursor:pointer"><span style="width:24px"><bdi dir="ltr">${i+1}</bdi></span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${AR()?c.ar:c.en}${real?' <span class="tag t-ok">'+(AR()?'حقيقي':'real')+'</span>':''}</span><b><bdi dir="ltr">${Math.round(G.fxBase(S,id))}</bdi></b></div>`}).join('');
+ return`<div class="pg"><button class="btn s" data-act="go" data-s="euro">${AR()?'رجوع':'Back'}</button><div class="card"><h4>${AR()?'كل الدوريات':'All leagues'}<span>${B.leagues.length}</span></h4><div class="mt">${AR()?'اضغط على أي نادي تشوف تشكيلته. التقييمات تقديرية.':'Tap a club to see its squad. Ratings are estimates.'}</div></div>
+ <div class="fl">${selB('wl',B.leagues.map(x=>[x.cc,(AR()?x.ar:x.en)+(x.ext?'':'')]),L.cc)}</div><div class="card" id="worldList"><h4>${AR()?L.ar:L.en}<span>${L.ids.length}</span></h4>${rows}</div></div>`}
 function euroV(){
  const E=G.eu(S);const my=E.user;const k=ui.tab.eucomp||my||'ucl';const c=E.comps[k];const view=ui.tab.euview||'table';
  const nm=x=>AR()?G.EU_NAME[x][0]:G.EU_NAME[x][1];
@@ -1684,7 +1726,7 @@ function euroV(){
   body=`<div class="fl">${selB('eumd',[0,1,2,3,4,5,6,7].map(i=>[i,(AR()?'جولة ':'Matchday ')+(i+1)]),md)}</div><div class="card" id="euMd"><h4>${AR()?'جولة ':'Matchday '}${md+1}<span><bdi>${G.fmtDay(G.euDate(S,k,sl),AR(),true)}</bdi></span></h4>`+
   c.m[md].map(x=>{const me=x.h===S.user||x.a===S.user;return`<div class="kv cupt ${me?'me':''}" style="color:var(--txt);font-size:13px;padding:8px 6px;border-top:1px solid rgba(255,255,255,.06)"><span style="flex:1">${euN(x.h)}</span><b>${x.done?(x.auto?(AR()?'عدّى':'Played'):SC(x.hg,x.ag)):'<span class="mut">VS</span>'}</b><span style="flex:1;text-align:end">${euN(x.a)}</span></div>`}).join('')+`</div>`}
  else body=euBracket(c);
- return`<div class="pg"><div class="card" id="euHead"><h4>${nm(k)}<span>${S.season}/${S.season+1}</span></h4><div class="kv"><span>${AR()?'حالتك':'Your status'}</span><b id="euStatus">${status}</b></div>${nxt}</div>
+ return`<div class="pg"><button class="btn s" id="worldBtn" data-act="go" data-s="world">${AR()?'كل الدوريات والأندية':'All leagues and clubs'}</button><div class="card" id="euHead"><h4>${nm(k)}<span>${S.season}/${S.season+1}</span></h4><div class="kv"><span>${AR()?'حالتك':'Your status'}</span><b id="euStatus">${status}</b></div>${nxt}</div>
  <div class="fl">${selB('eucomp',G.EU_K.map(x=>[x,nm(x)+(x===my?(AR()?' (فريقك)':' (yours)'):'')]),k)}</div><div class="chips">${chips}</div>${body}</div>`}
 function euBracket(c){
  const ST=[['po',AR()?'الملحق':'Playoff',8],['r16',AR()?'دور الـ16':'Round of 16',8],['qf',AR()?'ربع النهائي':'Quarter-finals',4],['sf',AR()?'نصف النهائي':'Semi-finals',2],['f',AR()?'النهائي':'Final',1]];
@@ -1783,8 +1825,8 @@ function clubV(){const id=ui.p.id;const t=team(id);const cp=clubPlayers(id);cons
  const top=cp.pl.slice().sort((a,b)=>b.ovr-a.ovr).slice(0,11);const avg=top.length?Math.round(top.reduce((a,p)=>a+p.ovr,0)/top.length):0;
  const st=G.standings?G.standings(S):[];const ix=st.findIndex(x=>x.id===id);
  return`<div class="pg"><button class="btn s" data-act="clubback">${AR()?'رجوع':'Back'}</button>
- <div class="card" id="clubHead"><h4>${bd(tn(t))}<span>${AR()?'متوسط الأساسيين':'Starters avg'} <bdi dir="ltr">${avg}</bdi></span></h4><div class="mt">${pl.length} ${AR()?'لاعب':'players'}${ix>=0?' · '+(AR()?'المركز ':'Rank ')+'<bdi dir="ltr">'+(ix+1)+'</bdi>':''}</div>${cp.real?'':`<div class="hint" style="margin-top:6px">${AR()?'تشكيلة تقديرية للنادي (نفس اللي هتواجهه في الماتشات).':'Estimated squad (the same one you face in matches).'}</div>`}</div>
- <div class="card" id="clubSquad">${pl.map(p=>`<div class="row" ${cp.real?`data-act="player" data-id="${p.id}"`:''}>${posT(p.pos)}<div><div class="nm">${nm(p)}</div><div class="mt">${p.age} ${AR()?'سنة':'y'}${p.nat?' · '+p.nat.toUpperCase():''}</div></div><div class="rt" style="margin-inline-start:auto">${ovrB(p)}</div></div>`).join('')}</div></div>`}
+ <div class="card" id="clubHead"><h4>${bd(tn(t))}<span>${AR()?'متوسط الأساسيين':'Starters avg'} <bdi dir="ltr">${avg}</bdi></span></h4><div class="mt">${pl.length} ${AR()?'لاعب':'players'}${ix>=0?' · '+(AR()?'المركز ':'Rank ')+'<bdi dir="ltr">'+(ix+1)+'</bdi>':''}</div>${cp.real?'':`<div class="hint" style="margin-top:6px">${G._eu&&G._eu[+id.slice(1)]?(AR()?'تشكيلة حقيقية من حزمتك. التقييمات تقديرية. المعارين بيفضلوا في قايمة النادي بس مش بيلعبوا معاه.':'Real squad from your pack. Ratings are estimates. Loaned players stay listed but do not play for the club.'):(AR()?'تشكيلة تقديرية للنادي (نفس اللي هتواجهه في الماتشات).':'Estimated squad (the same one you face in matches).')}</div>`}</div>
+ <div class="card" id="clubSquad">${pl.map(p=>`<div class="row" ${cp.real?`data-act="player" data-id="${p.id}"`:''}>${posT(p.pos)}<div><div class="nm">${nm(p)}</div><div class="mt">${p.age} ${AR()?'سنة':'y'}${p.nat?' · '+p.nat.toUpperCase():''}${p.onLoan?` · <b style="color:var(--gold)">${AR()?'معار':'On loan'}</b>`:''}</div></div><div class="rt" style="margin-inline-start:auto">${ovrB(p)}</div></div>`).join('')}</div></div>`}
 function squadV(){
  const t=ut();const pos=ui.tab.squadPos||'';
  const pl=t.pl.map(P).filter(p=>!pos||p.pos===pos).sort((a,b)=>{const k=ui.tab.squadSort||'ovr';return k==='age'?a.age-b.age:(b[k]-a[k])||b.ovr-a.ovr});
@@ -1895,6 +1937,7 @@ function setV(){
  return`<div class="pg"><div class="card"><h4>${T('lang')}</h4><div class="seg"><button data-act="lang" data-v="ar" class="${L()==='ar'?'on':''}">العربية</button><button data-act="lang" data-v="en" class="${L()==='en'?'on':''}">English</button></div></div>
  <div class="card"><h4>${T('autosave')}</h4><div class="seg"><button data-act="auto_s" data-v="1" class="${S.settings.autosave?'on':''}">ON</button><button data-act="auto_s" data-v="0" class="${!S.settings.autosave?'on':''}">OFF</button></div></div>
  <div class="card"><h4>${AR()?'تجربة سريعة (من غير ما تغير الحفظ)':'Quick demo (does not touch your save)'}</h4><div class="hint">${AR()?'بتعرض رسالة ما بعد الماتش بوقت إضافي وركلات ترجيح وتعب السفر، عشان تشوفها على موبايلك فورًا.':'Shows the after-match message with extra time, penalties and travel fatigue.'}</div><button class="btn w" data-act="demotie">${AR()?'اعرض رسالة الإضافي والترجيح':'Show extra time + penalties'}</button></div>
+ ${euCard()}<div class="sp"></div>
  <button class="btn p w" data-act="save">${T('save')}</button><div class="sp"></div><button class="btn d w" data-act="resetgame">${T('reset')}</button></div>`}
 // ---------- transfers ----------
 function trV(){
@@ -2162,6 +2205,7 @@ document.addEventListener('click',e=>{
   case'player':go('player',{id:d.id});break;
   case'star':{S.shortlist=S.shortlist||[];const i=S.shortlist.indexOf(d.id);if(i>=0)S.shortlist.splice(i,1);else{S.shortlist.push(d.id);const mm=G.mgr(S);mm.seen=mm.seen||{};if(!mm.seen[d.id]){mm.seen[d.id]=1;G.xp(S,'scout',2)}}render();autosave();break}
   case'slotreset':{G.resetSlots(ut());G.fixUserLineup(S,ut());ui.p.sel=null;render();autosave();break}
+  case'eurm':{localStorage.removeItem(EKEY);ui.euMsg='';render();break}
   case'packrm':{localStorage.removeItem(PKEY);ui.packMsg='';render();break}
   case'sqv':{ui.tab.squadView=d.v;render();break}
   case'form':{G.autoLineup(S,ut(),d.v);ui.p.sel=null;render();autosave();break}
@@ -2225,7 +2269,8 @@ document.addEventListener('click',e=>{
   case'newseason':{G.endSeason(S);autosave();go('home');break}
  }});
 document.addEventListener('input',e=>{const el=e.target;if(el.dataset.act==='q'){ui.filt.q=el.value;const pos=el.selectionStart;render();const q=$('#q');if(q){q.focus();q.setSelectionRange(pos,pos)}}});
-document.addEventListener('change',e=>{const el=e.target;if(el.dataset&&el.dataset.tabsel){ui.tab[el.dataset.tabsel]=el.value;render();return}if(el.id==='packFile'){const f=el.files&&el.files[0];if(!f)return;if(f.size>2e6){ui.packMsg=AR()?'الملف كبير (أكتر من 2 ميجا).':'File too large (over 2 MB).';return render()}const rd=new FileReader();rd.onload=()=>{const c=G.cleanPack(String(rd.result));if(!c.ok){ui.packMsg=AR()?'الملف مش حزمة أسماء صالحة ('+c.err+').':'Not a valid names pack ('+c.err+').';return render()}try{localStorage.setItem(PKEY,JSON.stringify(c.pack))}catch(x){ui.packMsg=AR()?'مقدرتش أحفظ الحزمة.':'Could not store the pack.';return render()}ui.packMsg=(AR()?'اتحملت: ':'Loaded: ')+c.clubs+(AR()?' نادي و ':' clubs and ')+c.players+(AR()?' لاعب':' players')+(c.dropped?(AR()?' (اتجاهل '+c.dropped+' سطر غير صالح)':' ('+c.dropped+' invalid skipped)'):'');render()};rd.readAsText(f);return}const a=el.dataset.act;if(a==='fmin'){ui.filt.minOvr=+el.value;render()}if(a==='fage'){ui.filt.maxAge=+el.value;render()}if(a==='fv'){ui.filt.maxV=+el.value;render()}});
+document.addEventListener('change',e=>{const el=e.target;if(el.dataset&&el.dataset.tabsel){ui.tab[el.dataset.tabsel]=el.value;render();return}if(el.id==='euFile'){const f=el.files&&el.files[0];if(!f)return;if(f.size>4e6){ui.euMsg=AR()?'الملف كبير (أكتر من 4 ميجا).':'File too large (over 4 MB).';return render()}const rd=new FileReader();rd.onload=()=>{const c=G.cleanEuPack(String(rd.result));if(!c.ok){ui.euMsg=(AR()?'الملف مش حزمة لاعيبة صالحة (':'Not a valid squads pack (')+c.err+').';return render()}try{localStorage.setItem(EKEY,String(rd.result))}catch(x){ui.euMsg=AR()?'مقدرتش أحفظ الحزمة.':'Could not store the pack.';return render()}ui.euMsg=(AR()?'اتحملت: ':'Loaded: ')+c.clubs+(AR()?' نادي و ':' clubs and ')+c.players+(AR()?' لاعب':' players');render()};rd.readAsText(f);return}
+if(el.id==='packFile'){const f=el.files&&el.files[0];if(!f)return;if(f.size>2e6){ui.packMsg=AR()?'الملف كبير (أكتر من 2 ميجا).':'File too large (over 2 MB).';return render()}const rd=new FileReader();rd.onload=()=>{const c=G.cleanPack(String(rd.result));if(!c.ok){ui.packMsg=AR()?'الملف مش حزمة أسماء صالحة ('+c.err+').':'Not a valid names pack ('+c.err+').';return render()}try{localStorage.setItem(PKEY,JSON.stringify(c.pack))}catch(x){ui.packMsg=AR()?'مقدرتش أحفظ الحزمة.':'Could not store the pack.';return render()}ui.packMsg=(AR()?'اتحملت: ':'Loaded: ')+c.clubs+(AR()?' نادي و ':' clubs and ')+c.players+(AR()?' لاعب':' players')+(c.dropped?(AR()?' (اتجاهل '+c.dropped+' سطر غير صالح)':' ('+c.dropped+' invalid skipped)'):'');render()};rd.readAsText(f);return}const a=el.dataset.act;if(a==='fmin'){ui.filt.minOvr=+el.value;render()}if(a==='fage'){ui.filt.maxAge=+el.value;render()}if(a==='fv'){ui.filt.maxV=+el.value;render()}});
 function boot(){
  if(!load())S=null;
  if(S&&!S.shortlist)S.shortlist=[];
