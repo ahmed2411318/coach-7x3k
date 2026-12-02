@@ -1021,9 +1021,36 @@ G.xp=function(S,k,n){const m=G.mgr(S);if(!m.xp)m.xp={};m.xp[k]=(m.xp[k]||0)+n;le
 G.SKILL_REQ={fin:['neg',2],youth:['train',2],vet:['med',2]};
 G.skillLock=function(S,k){const r=G.SKILL_REQ[k];if(!r)return null;const m=G.mgr(S);return m[r[0]]>=r[1]?null:r};
 G.mgrUpgrade=function(S,k){const m=G.mgr(S);if(G.SKILLS.indexOf(k)<0||m.pts<1||m[k]>=5)return{ok:false};if(G.skillLock(S,k))return{ok:false,why:'lock'};m.pts--;m[k]++;return{ok:true}};
+// ---- board objectives, warnings and sacking ----
+G.boardTarget=function(S){const rank=S.teams.map(x=>({id:x.id,o:G.teamOvr(S,x)})).sort((a,b)=>b.o-a.o).findIndex(x=>x.id===S.user)+1;const n=S.teams.length;
+ const tg=rank<=1?1:rank<=3?3:rank<=Math.ceil(n/3)?Math.ceil(n/3):rank<=Math.ceil(n*.6)?Math.ceil(n*.6):n-3;return{rank,n,tg}};
+G.board=function(S){if(!S.board)S.board={warn:0,log:[]};const b=S.board;if(!b.cur||b.cur.season!==S.season){const x=G.boardTarget(S);b.cur={season:S.season,tg:x.tg,rank:x.rank,mid:0,late:0}}return b};
+G.boardPos=function(S){return G.standings(S).findIndex(x=>x.id===S.user)+1};
+// verdict if the season ended now: ok = finished at or above target; first failure = warning, second failure in a row = sacked
+G.boardVerdict=function(S,pos){const b=G.board(S);const n=S.teams.length,tg=b.cur.tg;const ok=pos<=tg;const warn=ok?0:b.warn+1;return{ok,pos,tg,n,warnBefore:b.warn,warn,sacked:!ok&&warn>=2,disaster:!ok&&pos>=n-2}};
+G.boardReview=function(S){if(!S.fixtures.length||S.sacked)return;const b=G.board(S),c=b.cur,len=S.fixtures.length,pos=G.boardPos(S),se=S.season;
+ if(!c.mid&&S.round>=Math.floor(len/2)){c.mid=1;const near=pos<=c.tg+3;
+  G.msg(S,{k:'board',key:'bmid'+se,go:'table',ar:pos<=c.tg?['الإدارة: نص الموسم','أنت في المركز '+pos+' والهدف '+c.tg+'. الإدارة مبسوطة. كمل.']:near?['الإدارة: نص الموسم','أنت في المركز '+pos+' والهدف '+c.tg+'. لسه فيه وقت بس لازم تتحسن.']:['الإدارة: قلق في نص الموسم','أنت في المركز '+pos+' والهدف '+c.tg+'. الفرق كبير والإدارة قلقانة.'+(b.warn>=1?' عندك إنذار من الموسم اللي فات.':'')],
+   en:pos<=c.tg?['Board: mid-season','You are '+pos+'th and the target is '+c.tg+'. The board is pleased. Keep going.']:near?['Board: mid-season','You are '+pos+'th and the target is '+c.tg+'. Still time, but you must improve.']:['Board: concern at mid-season','You are '+pos+'th and the target is '+c.tg+'. The gap is big and the board is worried.'+(b.warn>=1?' You already hold a warning from last season.':'')]})}
+ if(!c.late&&S.round>=Math.floor(len*.8)&&pos>c.tg){c.late=1;
+  G.msg(S,{k:'board',key:'blate'+se,go:'table',ar:['إنذار أخير من الإدارة','باقي جولات قليلة وأنت في المركز '+pos+' والهدف '+c.tg+'. لو الموسم خلص كده هيتحسب فشل'+(b.warn>=1?' وده تاني فشل ورا بعض يعني إقالة.':' وهتاخد إنذار رسمي.')],
+   en:['Final warning from the board','Few rounds left and you are '+pos+'th, target '+c.tg+'. If the season ends like this it counts as a failure'+(b.warn>=1?' and a second failure in a row means the sack.':' and you get a formal warning.')]})}};
+G.histCapture=function(S,st){const ps=Object.values(S.players).filter(p=>p.goals>0).sort((a,b)=>b.goals-a.goals||b.ast-a.ast);const sc=ps[0];
+ const bp=Object.values(S.players).filter(p=>p.team&&p.apps>=15&&p.rat&&p.rat.length).map(p=>({p,r:p.rat.reduce((a,b)=>a+b,0)/p.rat.length})).sort((a,b)=>b.r-a.r)[0];
+ const me=st.find(x=>x.id===S.user)||{};
+ return{pts:me.pts||0,w:me.w||0,d:me.d||0,l:me.l||0,gf:me.gf||0,ga:me.ga||0,cup:(S.cup&&S.cup.champ)||null,
+  scorer:sc?{n:sc.n,ar:sc.ar||null,g:sc.goals,t:sc.team}:null,best:bp?{n:bp.p.n,ar:bp.p.ar||null,r:Math.round(bp.r*10)/10,t:bp.p.team}:null}};
+G.boardApply=function(S,v,rec){const b=G.board(S),se=S.season,t=S.teams.find(x=>x.id===S.user);b.warn=v.warn;
+ b.log.push({season:se,tg:v.tg,pos:v.pos,ok:v.ok,warn:v.warn,sacked:v.sacked});rec.board={tg:v.tg,pos:v.pos,ok:v.ok,warn:v.warn,sacked:v.sacked};
+ if(v.ok){const bonus=Math.max(.5,Math.round(t.fin.tr*.1*10)/10);rec.bonus=bonus;
+  G.msg(S,{k:'board',key:'bend'+se,go:'home',ar:['الإدارة راضية','أنهيت الموسم في المركز '+v.pos+' والهدف '+v.tg+'. الإدارة زودت ميزانية الانتقالات '+G.fmt(bonus)+'.'],en:['The board is pleased','You finished '+v.pos+'th, target '+v.tg+'. The board added '+G.fmt(bonus)+' to your transfer budget.']})}
+ else if(v.sacked){S.sacked={season:se,pos:v.pos,tg:v.tg};
+  G.msg(S,{k:'board',key:'bend'+se,ar:['الإدارة قررت إقالتك','فشل تاني ورا بعض: المركز '+v.pos+' والهدف '+v.tg+'. انتهت مهمتك مع النادي.'],en:['The board sacked you','Second failure in a row: '+v.pos+'th, target '+v.tg+'. Your time at the club is over.']})}
+ else G.msg(S,{k:'board',key:'bend'+se,go:'table',ar:['إنذار رسمي من الإدارة','أنهيت الموسم في المركز '+v.pos+' والهدف '+v.tg+'. ده أول فشل. لو فشلت الموسم الجاي هتتقال.'],en:['Formal warning from the board','You finished '+v.pos+'th, target '+v.tg+'. First failure. Miss the target next season and you are sacked.']})};
 G.endSeason=function(S){
  const r=G.rng((S.seed+S.season*101)>>>0);
- const st=G.standings(S);
+ const st=G.standings(S);const hrec=G.histCapture(S,st);
+ {const pos=st.findIndex(x=>x.id===S.user)+1;G.boardApply(S,G.boardVerdict(S,pos),hrec)}
  {const pos=st.findIndex(x=>x.id===S.user)+1;G.msg(S,{k:'board',key:'end'+S.season,go:'table',ar:['نهاية الموسم '+S.season+': المركز '+pos,'الموسم خلص. أنهيت الدوري في المركز '+pos+' من '+st.length+'. الإدارة هتحدد الهدف الجديد مع بداية الموسم.'],en:['Season '+S.season+' over: finished '+pos,'You finished '+pos+' of '+st.length+'. The board sets a new target next season.']})}
  {const m=G.mgr(S);const pos=st.findIndex(x=>x.id===S.user)+1;m.rep=Math.max(0,Math.min(100,m.rep+(pos<=1?8:pos<=3?4:pos<=10?1:pos>=16?-3:0)));m.pts+=pos<=3?2:1}
  Object.values(S.players).forEach(p=>{
@@ -1054,12 +1081,13 @@ G.endSeason=function(S){
  const ut=S.teams.find(x=>x.id===S.user);const expired=ut.pl.filter(id=>S.players[id].ct<=0);expired.forEach(id=>{S.players[id].ct=2});
  S.expired=expired;
  st.forEach((row,i)=>{const t=S.teams.find(x=>x.id===row.id);const prize=Math.round((20-i)*0.35*10)/10;t.fin.tr=Math.round((t.fin.tr*0.5+t.fin.tr0||t.fin.tr)*100)/100;t.fin.tr+=prize*.3;t.fin.tr=Math.round(t.fin.tr*100)/100});
- S.lastTable=st.map(x=>x.id);S.lastCup=(S.cup&&S.cup.champ)||null;const champ=st[0].id;S.history=(S.history||[]);S.history.push({season:S.season,champ,table:st.slice(0,3).map(x=>x.id),user:st.findIndex(x=>x.id===S.user)+1});
+ S.lastTable=st.map(x=>x.id);S.lastCup=(S.cup&&S.cup.champ)||null;const champ=st[0].id;S.history=(S.history||[]);S.history.push({season:S.season,champ,table:st.slice(0,3).map(x=>x.id),user:st.findIndex(x=>x.id===S.user)+1,rec:hrec});
  G.facSeasonEnd(S);
  G.refreshNat(S);S.season++;S.window='summer';
  S.teams.forEach(t=>{t.fin.wage=Math.round(Math.max(t.fin.wage,t.pl.reduce((a,id)=>a+S.players[id].w,0)*1.1)*10)/10});
  G.makeFixtures(S,r);
  S.teams.forEach(t=>{G.autoLineup(S,t)});
+ if(hrec.bonus){const ut=S.teams.find(x=>x.id===S.user);ut.fin.tr=Math.round((ut.fin.tr+hrec.bonus)*100)/100}
  return st};
 // ---------- contract renewal (phase 2) ----------
 G.formOf=function(p){const r=(p.rat||[]).slice(-8);return r.length<3?null:r.reduce((a,b)=>a+b,0)/r.length};
@@ -1503,9 +1531,9 @@ G.inboxRead=function(S,id){const m=G.inbox(S).find(x=>x.id===id);if(m)m.r=1};
 G.inboxReadAll=function(S){G.inbox(S).forEach(x=>x.r=1)};
 G.inboxTick=function(S){const t=S.teams.find(x=>x.id===S.user);if(!t||!S.fixtures.length)return;const E=G.inbox(S);const se=S.season;
  // board target, once per season
- {const rank=S.teams.map(x=>({id:x.id,o:G.teamOvr(S,x)})).sort((a,b)=>b.o-a.o).findIndex(x=>x.id===S.user)+1;const n=S.teams.length;
-  const tg=rank<=1?1:rank<=3?3:rank<=Math.ceil(n/3)?Math.ceil(n/3):rank<=Math.ceil(n*.6)?Math.ceil(n*.6):n-3;
+ {const bc=G.board(S).cur;const rank=bc.rank,n=S.teams.length,tg=bc.tg;
   G.msg(S,{k:'board',key:'board'+se,go:'table',ar:['الإدارة: هدف الموسم '+se+'/'+(se+1),'فريقك مصنف رقم '+rank+' من '+n+' في القوة. الإدارة عاوزاك تنهي الموسم في المركز '+tg+' أو أعلى. الدوري كمان فيه الكأس والمسابقات الأوروبية لو اتأهلت.'],en:['Board: season '+se+'/'+(se+1)+' target','Your squad is ranked '+rank+' of '+n+' by strength. The board wants a finish of '+tg+' or better, plus the cup and any European run.']})}
+ G.boardReview(S);
  if(S.eu){const e=G.eu?G.eu(S):null;if(e&&e.user)G.msg(S,{k:'info',key:'eu'+se,go:'euro',ar:['أوروبا: انت مشارك في '+G.EU_NAME[e.user][0],'اتأهلت للموسم ده. مرحلة الدوري 8 ماتشات والقرعة اتعملت. الماتشات الأوروبية قبل الدوري بـ4 أيام، فاستعد للتدوير.'],en:['Europe: you are in the '+G.EU_NAME[e.user][1],'You qualified this season: 8 league-phase games. European games are 4 days before the league, so plan rotation.']})}
  t.pl.forEach(id=>{const p=S.players[id];if(!p)return;
   if(p.inj>0&&!p.ibI){p.ibI=1;G.msg(S,{k:'inj',pid:id,go:'player',ar:['إصابة: '+p.n,p.n+' اتصاب وهيغيب حوالي '+p.inj+' جولة. شوف البديل في التشكيلة.'],en:['Injury: '+p.n,p.n+' is injured for about '+p.inj+' rounds. Check your replacement.']})}
@@ -1541,7 +1569,7 @@ ar:{home:'الرئيسية',squad:'التشكيلة',tactics:'التكتيك',ta
  m5:['دفاعي جدا','دفاعي','متوازن','هجومي','هجومي جدا'],p5:['منخفض','خفيف','متوسط','عالي','شديد'],l3:['منخفض','متوسط','عالي'],
  inj:'مصاب',susp:'موقوف',fit:'لياقة',value:'القيمة',contract:'العقد',yrs:'سنين',wageY:'الأجر/سنة',goals:'أهداف',ast:'تمريرات حاسمة',apps:'مشاركات',rating:'تقييم',
  ko:'ابدأ',pause:'وقف',resume:'كمل',subs:'تبديل',tac:'تكتيك',ht:'استراحة بين الشوطين',ft:'نهاية الماتش',cont:'كمل',stats:'إحصائيات',poss:'استحواذ',shots:'تسديدات',sot:'على المرمى',corners:'ركنيات',fouls:'أخطاء',yc:'كروت صفرا',rc:'حمرا',
- pts:'نقاط',calendar:'التقويم',inbox:'الوارد',skills:'شجرة المهارات',pl:'لعب',w:'ف',d:'ت',l:'خ',gd:'فرق',sell:'اعرض للبيع',bid:'قدّم عرض',search:'بحث',all:'الكل',free:'حر',maxv:'أقصى قيمة',minovr:'أقل تقييم',maxage:'أقصى عمر',shortlist:'المتابعة',window:'فترة الانتقالات',
+ pts:'نقاط',calendar:'التقويم',inbox:'الوارد',history:'التاريخ',skills:'شجرة المهارات',pl:'لعب',w:'ف',d:'ت',l:'خ',gd:'فرق',sell:'اعرض للبيع',bid:'قدّم عرض',search:'بحث',all:'الكل',free:'حر',maxv:'أقصى قيمة',minovr:'أقل تقييم',maxage:'أقصى عمر',shortlist:'المتابعة',window:'فترة الانتقالات',
  open:'مفتوحة',closed:'مقفولة',endseason:'نهاية الموسم',newseason:'الموسم الجديد',squadSize:'عدد اللاعيبة',cup:'الكأس',euro:'أوروبا'},
 en:{home:'Home',squad:'Squad',tactics:'Tactics',table:'Table',transfers:'Transfers',finance:'Finance',settings:'Settings',save:'Save',match:'Match',next:'Next match',play:'Play match',round:'Round',home_:'Home',away_:'Away',league:'League',budget:'Transfer budget',wage:'Wage budget',news:'Latest results',
  GK:'GK',CB:'CB',LB:'LB',RB:'RB',DM:'DM',CM:'CM',AM:'AM',LW:'LW',RW:'RW',ST:'ST',
@@ -1550,7 +1578,7 @@ en:{home:'Home',squad:'Squad',tactics:'Tactics',table:'Table',transfers:'Transfe
  m5:['Very defensive','Defensive','Balanced','Attacking','Very attacking'],p5:['Low','Light','Medium','High','Extreme'],l3:['Deep','Standard','High'],
  inj:'Injured',susp:'Suspended',fit:'Fitness',value:'Value',contract:'Contract',yrs:'yrs',wageY:'Wage/yr',goals:'Goals',ast:'Assists',apps:'Apps',rating:'Rating',
  ko:'Kick off',pause:'Pause',resume:'Resume',subs:'Subs',tac:'Tactics',ht:'Half time',ft:'Full time',cont:'Continue',stats:'Stats',poss:'Possession',shots:'Shots',sot:'On target',corners:'Corners',fouls:'Fouls',yc:'Yellows',rc:'Reds',
- pts:'Pts',calendar:'Calendar',inbox:'Inbox',skills:'Skill tree',pl:'P',w:'W',d:'D',l:'L',gd:'GD',sell:'List for sale',bid:'Make offer',search:'Search',all:'All',free:'Free',maxv:'Max value',minovr:'Min rating',maxage:'Max age',shortlist:'Shortlist',window:'Transfer window',
+ pts:'Pts',calendar:'Calendar',inbox:'Inbox',history:'History',skills:'Skill tree',pl:'P',w:'W',d:'D',l:'L',gd:'GD',sell:'List for sale',bid:'Make offer',search:'Search',all:'All',free:'Free',maxv:'Max value',minovr:'Min rating',maxage:'Max age',shortlist:'Shortlist',window:'Transfer window',
  open:'Open',closed:'Closed',endseason:'Season over',newseason:'New season',squadSize:'Squad size',cup:'Cup',euro:'Europe'}};
 let S=null;
 let ui={screen:'home',p:{},drawer:false,sheet:null,filt:{pos:'',q:'',minOvr:0,maxAge:45,maxV:999,sort:'ovr',fa:false},tab:{}};
@@ -1573,7 +1601,7 @@ const posLine=p=>p==='GK'?'g':/^(CB|LB|RB)$/.test(p)?'d':/^(DM|CM|AM)$/.test(p)?
 const posT=p=>`<span class="pos pc ${posLine(p)}"><i></i><bdi dir="ltr">${p}</bdi></span>`;
 const ovrHex=o=>o>=80?'#2fd37f':o>=72?'#9be34a':o>=65?'#f4c95d':o>=58?'#f08a3c':'#ef5b5b';
 const AR=()=>L()==='ar';
-const IC={inbox:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',euro:'<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>',home:'<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',squad:'<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14c3 0 5 2 5 5"/>',tactics:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h18"/><circle cx="12" cy="12" r="3"/>',table:'<path d="M4 6h16M4 12h16M4 18h16"/><path d="M8 4v16" opacity=".4"/>',transfers:'<path d="M4 8h14l-3-3M20 16H6l3 3"/>',finance:'<circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5c0-1.2 1.2-2 2.5-2s2.5.8 2.5 2-1 1.7-2.5 2-2.5.8-2.5 2 1.2 2 2.5 2 2.5-.8 2.5-2"/>',cup:'<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3M12 14v4M8 20h8"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'};
+const IC={history:'<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/>',inbox:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',euro:'<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>',home:'<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',squad:'<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14c3 0 5 2 5 5"/>',tactics:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h18"/><circle cx="12" cy="12" r="3"/>',table:'<path d="M4 6h16M4 12h16M4 18h16"/><path d="M8 4v16" opacity=".4"/>',transfers:'<path d="M4 8h14l-3-3M20 16H6l3 3"/>',finance:'<circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5c0-1.2 1.2-2 2.5-2s2.5.8 2.5 2-1 1.7-2.5 2-2.5.8-2.5 2 1.2 2 2.5 2 2.5-.8 2.5-2"/>',cup:'<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3M12 14v4M8 20h8"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'};
 const icon=k=>`<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${IC[k]||''}</svg>`;
 function gauge(pct,label,val,col){pct=Math.max(0,Math.min(100,pct));const r=34,c=Math.PI*r,d=c*pct/100;return`<div class="gg"><svg viewBox="0 0 84 50" width="100%"><path d="M8 44A34 34 0 0 1 76 44" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="8" stroke-linecap="round"/><path d="M8 44A34 34 0 0 1 76 44" fill="none" stroke="${col||'#3cd6be'}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${d} ${c}"/></svg><div class="gv">${val}</div><div class="gl">${label}</div></div>`}
 function potRing(p){const r=G.scoutReport(S,p.id);if(!r)return`<span class="pot" style="--v:0">?</span>`;const v=r.hi;return`<span class="pot" style="--v:${v}">${r.own||r.lo===r.hi?v:'<bdi dir="ltr">'+r.lo+'+</bdi>'}</span>`}
@@ -1603,17 +1631,18 @@ function load(){try{const s=localStorage.getItem(SAVE);if(s){S=JSON.parse(s);ret
 function autosave(){if(S&&S.settings.autosave)save(false)}
 const MENU=[['home','⌂'],['cup','◉'],['euro','★'],['squad','☷'],['tactics','▦'],['table','≡'],['transfers','⇄'],['finance','$'],['calendar','▤']];
 function go(screen,p){if(S&&(screen==='home'||screen==='inbox'))G.inboxTick(S);ui.screen=screen;ui.p=p||{};ui.drawer=false;ui.sheet=null;render();window.scrollTo(0,0)}
-function title(){if(ui.screen==='club')return AR()?'النادي':'Club';if(ui.screen==='world')return AR()?'كل الدوريات':'All leagues';const k={euro:'euro',cup:'cup',home:'home',squad:'squad',tactics:'tactics',table:'table',transfers:'transfers',finance:'finance',settings:'settings',player:'squad',calendar:'calendar',inbox:'inbox',skills:'skills',fac:'finance',loan:'squad',loanin:'transfers',renew:'squad',bid:'transfers',match:'match',season:'endseason'}[ui.screen];return T(k||'home')}
+function title(){if(ui.screen==='club')return AR()?'النادي':'Club';if(ui.screen==='world')return AR()?'كل الدوريات':'All leagues';const k={euro:'euro',cup:'cup',home:'home',squad:'squad',tactics:'tactics',table:'table',transfers:'transfers',finance:'finance',settings:'settings',player:'squad',calendar:'calendar',inbox:'inbox',history:'history',sacked:'history',skills:'skills',fac:'finance',loan:'squad',loanin:'transfers',renew:'squad',bid:'transfers',match:'match',season:'endseason'}[ui.screen];return T(k||'home')}
 function render(){G._ov=(S&&S.ov)||null;{const ec=getEu();G._eu=ec?ec.map:null}
  const root=$('#root');
  if(!S){root.innerHTML=newGameView();document.documentElement.dir=L()==='ar'?'rtl':'ltr';return}
+ if(S.sacked&&ui.screen!=='settings'&&ui.screen!=='history')ui.screen='sacked';
  const t=ut();let body='';root.className=ui.screen==='match'?'':'rl';
- try{body=({euro:euroV,cup:cupV,home:homeV,inbox:inboxV,skills:skillsV,squad:squadV,tactics:tacV,table:tableV,transfers:trV,finance:finV,calendar:calV,fac:facV,loan:loanV,loanin:loaninV,settings:setV,player:playerV,club:clubV,world:worldV,bid:bidV,renew:renewV,match:matchShell,season:seasonV})[ui.screen]()}catch(e){body='<div class="pg"><div class="card">UI error: '+e.message+'</div></div>';console.error(e)}
+ try{body=({euro:euroV,cup:cupV,home:homeV,inbox:inboxV,history:historyV,sacked:sackedV,skills:skillsV,squad:squadV,tactics:tacV,table:tableV,transfers:trV,finance:finV,calendar:calV,fac:facV,loan:loanV,loanin:loaninV,settings:setV,player:playerV,club:clubV,world:worldV,bid:bidV,renew:renewV,match:matchShell,season:seasonV})[ui.screen]()}catch(e){body='<div class="pg"><div class="card">UI error: '+e.message+'</div></div>';console.error(e)}
  const inMatch=ui.screen==='match';
  root.innerHTML=`<div class="top"><button class="ib" data-act="drawer">☰</button><div class="ttl">${title()}<div class="sub">${bd(tn(t))} · <bdi>${G.fmtDay(G.today(S),AR())}</bdi></div></div><div class="coins">${money(t.fin.tr)}</div></div>
  ${window.__nostore?'<div class="card" style="margin:8px;border-color:#e67e22">'+(AR()?'تنبيه: المتصفح مش سامح بالحفظ هنا. اللعبة هتشتغل بس هتضيع لو قفلت الصفحة. افتحها من رابط الموقع.':'Warning: this browser blocks saving here. Progress is lost when you close the page.')+'</div>':''}${body}
  ${inMatch?'':`<nav class="rail">${MENU.map(m=>`<button class="${ui.screen===m[0]?'on':''}" data-act="go" data-s="${m[0]}">${icon(m[0])}<span>${T(m[0])}</span></button>`).join('')}</nav>`}
- <div class="drawer ${ui.drawer?'on':''}"><div class="bg" data-act="drawer"></div><div class="pn">${MENU.concat([['inbox','']]).map(m=>`<button class="it ${ui.screen===m[0]?'on':''}" data-act="go" data-s="${m[0]}"><span>${m[0]==='inbox'?icon('inbox'):m[1]}</span>${T(m[0])}${m[0]==='inbox'&&G.inboxUnread(S)?`<i class="ub">${G.inboxUnread(S)}</i>`:''}</button>`).join('')}</div></div>
+ <div class="drawer ${ui.drawer?'on':''}"><div class="bg" data-act="drawer"></div><div class="pn">${MENU.concat([['inbox',''],['history','']]).map(m=>`<button class="it ${ui.screen===m[0]?'on':''}" data-act="go" data-s="${m[0]}"><span>${m[0]==='inbox'||m[0]==='history'?icon(m[0]):m[1]}</span>${T(m[0])}${m[0]==='inbox'&&G.inboxUnread(S)?`<i class="ub">${G.inboxUnread(S)}</i>`:''}</button>`).join('')}</div></div>
  ${inMatch?'':`<div class="bb"><button data-act="go" data-s="settings" class="${ui.screen==='settings'?'on':''}"><b>⚙</b>${T('settings')}</button><button data-act="save"><b>▼</b>${T('save')}</button></div>`}
  <div class="sheet ${ui.sheet?'on':''}" id="sheet"><div class="bg" data-act="closesheet"></div><div class="bx" id="sheetbox">${ui.sheet?sheetV():''}</div></div>`;
  document.documentElement.dir=L()==='ar'?'rtl':'ltr';document.documentElement.lang=L();
@@ -1778,7 +1807,7 @@ function homeV(){
  const last=S.results.filter(r=>r.round===S.round-1).slice(0,10);
  const mg=G.mgr(S);const disc=Math.round((1-G.mgrK(S))*100);
  if(G.breakNow(S))nx=brkCard();
- return`<div class="pg">${nx}${inboxCard()}${calMini()}
+ return`<div class="pg">${nx}${boardCard()}${inboxCard()}${calMini()}
  ${homeGrid()}${storiesCard()}${mgrCard()}
  <div class="card"><h4>${T('league')}<span>#${pos}</span></h4>${tableRows(st.slice(a0,a0+6),true,st)}</div>
  <div class="card"><h4>${T('news')}<span>${S.round>0?T('round')+' '+S.round:''}</span></h4>${last.length?last.map(r=>`<div class="kv" style="color:var(--txt)"><span style="flex:1">${clubL(r.h)}</span><b>${SC(r.hg,r.ag)}</b><span style="flex:1;text-align:end">${clubL(r.a)}</span></div>`).join(''):'<div class="hint">-</div>'}</div>
@@ -1947,7 +1976,7 @@ function setV(){
  return`<div class="pg"><div class="card"><h4>${T('lang')}</h4><div class="seg"><button data-act="lang" data-v="ar" class="${L()==='ar'?'on':''}">العربية</button><button data-act="lang" data-v="en" class="${L()==='en'?'on':''}">English</button></div></div>
  <div class="card"><h4>${T('autosave')}</h4><div class="seg"><button data-act="auto_s" data-v="1" class="${S.settings.autosave?'on':''}">ON</button><button data-act="auto_s" data-v="0" class="${!S.settings.autosave?'on':''}">OFF</button></div></div>
  <div class="card"><h4>${AR()?'تجربة سريعة (من غير ما تغير الحفظ)':'Quick demo (does not touch your save)'}</h4><div class="hint">${AR()?'بتعرض رسالة ما بعد الماتش بوقت إضافي وركلات ترجيح وتعب السفر، عشان تشوفها على موبايلك فورًا.':'Shows the after-match message with extra time, penalties and travel fatigue.'}</div><button class="btn w" data-act="demotie">${AR()?'اعرض رسالة الإضافي والترجيح':'Show extra time + penalties'}</button></div>
- ${euCard()}<div class="sp"></div>
+ ${euCard()}<div class="sp"></div>${saveCard()}<div class="sp"></div>
  <button class="btn p w" data-act="save">${T('save')}</button><div class="sp"></div><button class="btn d w" data-act="resetgame">${T('reset')}</button></div>`}
 // ---------- transfers ----------
 function trV(){
@@ -1984,9 +2013,40 @@ function bidV(){
  if(b.step==='lost')return`<div class="pg"><div class="card" style="text-align:center"><div class="big" style="color:var(--red)">✗</div><div class="hint" id="lostMsg">${b.msg}</div><div class="sp"></div><button class="btn w" data-act="go" data-s="transfers">${T('transfers')}</button></div></div>`;
  if(b.step==='sell')return`<div class="pg">${head}<div class="card"><h4>${AR()?'عروض':'Offers'}</h4>${b.offers.length?b.offers.map((o,i)=>`<div class="row"><div class="nm">${bd(tn(team(o.team)))}</div><div class="rt" style="margin-inline-start:auto"><b>${money(o.fee)}</b></div><button class="btn s p" data-act="accsell" data-i="${i}">✓</button></div>`).join(''):'<div class="hint">-</div>'}</div><button class="btn w" data-act="go" data-s="player" data-id="${p.id}">←</button></div>`;
  return''}
+
+// ---------- board, history, save file ----------
+function boardCard(){const b=G.board(S);const st=G.standings(S);const pos=st.findIndex(x=>x.id===S.user)+1;const tg=b.cur.tg,ar=AR();const bad=pos>tg;
+ return`<div class="card" id="boardCard"><h4>${ar?'هدف الإدارة':'Board objective'}<span class="tag ${bad?'t-wn':'t-ok'}">${bad?(ar?'متأخر عن الهدف':'Behind target'):(ar?'على الهدف':'On target')}</span></h4><div class="kv"><span>${ar?'الهدف: المركز':'Target: position'}</span><b><bdi dir="ltr">${tg}</bdi></b></div><div class="kv"><span>${ar?'مركزك الحالي':'Your position'}</span><b><bdi dir="ltr">${pos}</bdi></b></div><div class="kv"><span>${ar?'إنذارات':'Warnings'}</span><b><bdi dir="ltr">${b.warn} / 2</bdi></b></div><div class="hint">${ar?'الفشل مرتين ورا بعض معناه الإقالة. النجاح بيزود ميزانية الانتقالات.':'Missing the target twice in a row means the sack. Success adds to your transfer budget.'}</div></div>`}
+function boardLine(v){const ar=AR();if(v.ok)return(ar?'الإدارة هتكون راضية وهتزود ميزانية الانتقالات.':'The board will be pleased and will add to your transfer budget.');
+ if(v.sacked)return(ar?'ده فشل تاني ورا بعض. الإدارة هتقيلك.':'A second failure in a row. The board will sack you.');return(ar?'تحت الهدف. هتاخد إنذار أول.':'Below target. You will get a first warning.')}
+function sackedV(){const ar=AR();const k=S.sacked;return`<div class="pg"><div class="card" id="sackCard" style="text-align:center"><div class="big">${ar?'تمت إقالتك':'You are sacked'}</div><div class="hint">${ar?`بعد موسم ${bd(k.season)} أنهيت في المركز ${bd(k.pos)} والهدف كان ${bd(k.tg)}، وده فشل تاني ورا بعض.`:`After the ${bd(k.season)} season you finished ${bd(k.pos)}, target ${bd(k.tg)}, a second failure in a row.`}</div></div>
+ <button class="btn w" data-act="go" data-s="history">${T('history')}</button><div class="sp"></div><button class="btn w" data-act="go" data-s="settings">${ar?'تصدير الحفظ من الإعدادات':'Export the save from settings'}</button><div class="sp"></div><button class="btn p w" data-act="newcareer">${ar?'ابدأ مسيرة جديدة':'Start a new career'}</button></div>`}
+function historyV(){const ar=AR();const h=(S.history||[]).slice().reverse();
+ if(!h.length)return`<div class="pg"><div class="card"><div class="hint">${ar?'مفيش مواسم خلصت لسه. التاريخ بيظهر بعد أول موسم.':'No finished seasons yet. History appears after your first season.'}</div></div></div>`;
+ const titles=h.filter(x=>x.champ===S.user).length;const best=Math.min(...h.map(x=>x.user||99));const cups=h.filter(x=>x.rec&&x.rec.cup===S.user).length;
+ const pn=p=>p?bd(ar&&p.ar?p.ar:p.n):'-';
+ const sum=`<div class="card" id="histSum"><h4>${ar?'سجلك':'Your record'}</h4><div class="kv"><span>${ar?'مواسم':'Seasons'}</span><b><bdi dir="ltr">${h.length}</bdi></b></div><div class="kv"><span>${ar?'ألقاب الدوري':'League titles'}</span><b><bdi dir="ltr">${titles}</bdi></b></div><div class="kv"><span>${ar?'ألقاب الكأس':'Cup titles'}</span><b><bdi dir="ltr">${cups}</bdi></b></div><div class="kv"><span>${ar?'أفضل مركز':'Best finish'}</span><b><bdi dir="ltr">${best}</bdi></b></div></div>`;
+ return`<div class="pg">${sum}${h.map(x=>{const r=x.rec;const bo=r&&r.board;return`<div class="card hrow"><h4>${bd(x.season+'/'+(x.season+1))}<span>${bo?`<span class="tag ${bo.sacked?'t-bad':bo.ok?'t-ok':'t-wn'}">${bo.sacked?(ar?'إقالة':'Sacked'):bo.ok?(ar?'هدف محقق':'Target met'):(ar?'إنذار':'Warning')}</span>`:''}</span></h4>
+  <div class="kv"><span>${ar?'بطل الدوري':'Champion'}</span><b>${bd(tn(team(x.champ)))}</b></div><div class="kv"><span>${ar?'مركزك':'Your position'}</span><b><bdi dir="ltr">${x.user}</bdi></b></div>
+  ${r?`<div class="kv"><span>${ar?'نقاطك':'Your points'}</span><b><bdi dir="ltr">${r.pts} (${r.w}-${r.d}-${r.l})</bdi></b></div>${r.cup?`<div class="kv"><span>${ar?'بطل الكأس':'Cup winner'}</span><b>${bd(tn(team(r.cup)))}</b></div>`:''}<div class="kv"><span>${ar?'الهداف':'Top scorer'}</span><b>${r.scorer?pn(r.scorer)+' <bdi dir="ltr">('+r.scorer.g+')</bdi>':'-'}</b></div><div class="kv"><span>${ar?'أفضل لاعب':'Best player'}</span><b>${r.best?pn(r.best)+' <bdi dir="ltr">('+r.best.r+')</bdi>':'-'}</b></div>${bo?`<div class="kv"><span>${ar?'هدف الإدارة':'Board target'}</span><b><bdi dir="ltr">${bo.tg}</bdi></b></div>`:''}`:''}</div>`}).join('')}</div>`}
+const SAVE_KEYS=['teams','players','fixtures'];
+function saveJSON(){return JSON.stringify(S,function(k,v){if(k==='fxTmp'&&this===S)return undefined;if(k==='players'&&this===S&&S.fxTmp)return Object.fromEntries(Object.entries(v).filter(e=>e[0][0]!=='Z'));return v})}
+function validSave(o){return o&&typeof o==='object'&&!Array.isArray(o)&&Array.isArray(o.teams)&&o.teams.length>1&&o.players&&typeof o.players==='object'&&Array.isArray(o.fixtures)&&o.user!==undefined&&typeof o.season==='number'&&o.table&&typeof o.table==='object'&&o.v===1&&o.teams.some(t=>t.id===o.user)}
+function importSaveText(txt){const ar=AR();let o;try{o=JSON.parse(String(txt).trim())}catch(e){ui.svMsg=ar?'الملف مش ملف حفظ صالح (مش JSON).':'This is not a valid save file (not JSON).';return render()}
+ if(!validSave(o)){ui.svMsg=ar?'الملف ده مش حفظ للعبة دي أو ناقص.':'This file is not a save for this game, or it is incomplete.';return render()}
+ if(S&&!confirm(ar?'الاستيراد هيمسح الحفظ الحالي ويحل محله. أكمل؟':'Importing replaces your current save. Continue?'))return;
+ S=o;S.shortlist=S.shortlist||[];save(false);ui.svMsg='';go('home')}
+function saveCard(){const ar=AR();const n=S.teams.length;
+ return`<div class="card" id="saveCard"><h4>${ar?'نسخة الحفظ (ملف)':'Save file backup'}</h4><div class="hint">${ar?'صدّر حفظك كملف واحتفظ بيه، وبعدين استورده في أي وقت أو على موبايل تاني.':'Export your save as a file, keep it, and import it any time or on another phone.'}</div>
+ <button class="btn w" data-act="svexport">${ar?'تصدير الحفظ':'Export save'}</button><div class="sp"></div>
+ <label class="btn w" style="display:block;text-align:center">${ar?'استيراد الحفظ من ملف':'Import save from file'}<input type="file" id="saveFile" style="display:none"></label><div class="sp"></div>
+ <textarea id="saveTxt" rows="3" style="width:100%;box-sizing:border-box" placeholder="${ar?'أو الصق نص الحفظ هنا':'Or paste the save text here'}"></textarea><button class="btn w" data-act="svpaste" style="margin-top:6px">${ar?'استيراد من النص':'Import from text'}</button>
+ ${ui.svMsg?`<div class="hint" id="svMsg" style="color:#ffb3b3">${ui.svMsg}</div>`:''}${ui.svTxt?`<textarea id="svOut" rows="4" readonly style="width:100%;box-sizing:border-box;margin-top:6px">${ui.svTxt}</textarea>`:''}</div>`}
+function exportSave(){const ar=AR();const txt=saveJSON();let okd=false;try{const bl=new Blob([txt],{type:'application/json'});const u=URL.createObjectURL(bl);const a=document.createElement('a');a.href=u;a.download='coach-save-'+S.season+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);okd=true}catch(e){}
+ ui.svMsg='';ui.svTxt=okd?'':txt.replace(/&/g,'&amp;').replace(/</g,'&lt;');toast(okd?(ar?'اتصدّر الملف. دور عليه في التنزيلات.':'Exported. Look in your downloads.'):(ar?'انسخ النص تحت واحتفظ بيه':'Copy the text below and keep it'));render()}
 function seasonV(){
  const st=G.standings(S);const pos=st.findIndex(x=>x.id===S.user)+1;
- return`<div class="pg"><div class="card" style="text-align:center"><div class="big">${bd(tn(team(st[0].id)))}</div><div class="hint">${T('endseason')} ${S.season} · #${pos}</div></div><div class="card">${tableRows(st,false,st)}</div><button class="btn p w" data-act="newseason">${T('newseason')}</button></div>`}
+ return`<div class="pg"><div class="card" style="text-align:center"><div class="big">${bd(tn(team(st[0].id)))}</div><div class="hint">${T('endseason')} ${bd(S.season)} · ${AR()?'المركز':'Position'} ${bd(pos)}</div></div><div class="card" id="boardVerdict">${(()=>{const v=G.boardVerdict(S,pos);return `<h4>${AR()?'تقييم الإدارة':'Board verdict'}<span class="tag ${v.sacked?'t-bad':v.ok?'t-ok':'t-wn'}">${v.ok?(AR()?'هدف محقق':'Target met'):v.sacked?(AR()?'إقالة':'Sacked'):(AR()?'إنذار':'Warning')}</span></h4><div class="kv"><span>${AR()?'الهدف / مركزك':'Target / yours'}</span><b><bdi dir="ltr">${v.tg} / ${pos}</bdi></b></div><div class="hint">${boardLine(v)}</div>`})()}</div><div class="card">${tableRows(st,false,st)}</div><button class="btn p w" data-act="newseason">${T('newseason')}</button></div>`}
 // ---------- match ----------
 const CMT={
  ar:{goal:['جووووول! {p} يسجل','{p} يهز الشباك','هدف! {p} من داخل المنطقة'],save:['{p} يسدد والحارس يتصدى','تسديدة من {p} وإنقاذ رائع'],off:['{p} يسدد بره المرمى','{p} يضيّع فرصة'],block:['تسديدة {p} تتصد','{p} يسدد والدفاع يبعد'],yellow:['كارت أصفر لـ {p}','{p} يتاخد إنذار'],red:['كارت أحمر! {p} يطلع','{p} طرد مباشر'],red2:['إنذار تاني وطرد لـ {p}'],pen:['ضربة جزاء!'],pgoal:['{p} يسجل من ضربة الجزاء'],psave:['الحارس يصد ضربة جزاء {p}'],poff:['{p} يطلعها برا'],injury:['إصابة {p} ({d} يوم)'],sub:['تبديل: يدخل {i} بدل {o}'],ht:['نهاية الشوط الأول'],ft:['نهاية الماتش'],ko:['صافرة البداية'],form:['تغيير التشكيل إلى {f}']},
@@ -2203,6 +2263,9 @@ document.addEventListener('click',e=>{
   case'newgame':{S=G.newGame(Date.now()%100000+1,+d.i,getPack());S.settings.lang=localStorage.getItem('mgr_lang')||'ar';S.shortlist=[];save(false);go('home');break}
   case'auto_s':S.settings.autosave=d.v==='1';save(false);render();break;
   case'demotie':{const so=G.shootout(Math.random,.76,.76);const t={et:[0,0],pen:so.pen,pk:so.pk};toast((AR()?'دوري الأبطال: عديت للدور اللي بعده':'Champions League: through')+(AR()?' · سفر -4 لياقة · حمل ماتش -5 · 3 لاعيبة تعبانين':' · travel -4 · match load -5 · 3 tired starters'),'<div class="tb"><div class="ch"><span>'+(AR()?'مجموع الماتشين':'Aggregate')+'</span><b><bdi dir="ltr">2 - 2</bdi></b></div></div>'+tieFoot(t));break}
+  case'svexport':exportSave();break;
+  case'svpaste':importSaveText(($('#saveTxt')||{}).value||'');break;
+  case'newcareer':localStorage.removeItem(SAVE);S=null;ui.screen='home';render();break;
   case'resetgame':if(confirm(AR()?'متأكد؟':'Sure?')){localStorage.removeItem(SAVE);S=null;render()}break;
   case'msgopen':{const id=+d.id;G.inboxRead(S,id);if(ui.screen==='inbox'){ui.p.open=ui.p.open===id?null:id;render()}else go('inbox',{open:id});autosave();break}
   case'msgall':G.inboxReadAll(S);autosave();render();break;
@@ -2292,7 +2355,7 @@ function packWhy(err,AR_){const m={'not-json':AR_?'مش JSON (محتواه مش 
 function finishPack(kind,text,name){const C=PK_CFG[kind],ar=AR();const c=C.clean(text);if(!c.ok){const o=C.other(text);let why;if(o&&o.ok)why=ar?'ده ملف '+C.oar+' مش '+C.ar+'. حمله في الخانة التانية.':'This is a '+C.oen+', not a '+C.en+'. Use the other card.';else why=(ar?'السبب: ':'Reason: ')+packWhy(c.err,ar)+(ar?'. اتأكد إنك اخترت ملف الحزمة اللي بعتهولك (egypt-pack.txt أو eu-pack.txt).':'. Make sure you picked the pack file that was sent to you.');ui[C.msg]=(ar?'رفضت الملف ':'Rejected file ')+'"'+name+'". '+why;return false}try{localStorage.setItem(C.key(),C.store(text,c))}catch(x){ui[C.msg]=ar?'مقدرتش أحفظ الحزمة (المساحة ممتلئة).':'Could not store the pack.';return false}ui[C.msg]=(ar?'اتحملت من "':'Loaded from "')+name+(ar?'": ':'": ')+c.clubs+(ar?' نادي و ':' clubs and ')+c.players+(ar?' لاعب':' players');return true}
 async function importFromFile(kind,f){const ar=AR(),C=PK_CFG[kind];try{if(f.size>8e6){ui[C.msg]=(ar?'الملف "':'File "')+f.name+(ar?'" كبير (أكتر من 8 ميجا).':'" is too large (over 8 MB).');return render()}const buf=await f.arrayBuffer();const u8=new Uint8Array(buf);if(u8[0]===0x50&&u8[1]===0x4B){let list;try{list=await zipTexts(buf)}catch(x){ui[C.msg]=(ar?'الملف "':'File "')+f.name+(ar?'" مضغوط (zip) ومقدرتش أفتحه.':'" is a zip I could not open.');return render()}for(const it of list){const c=C.clean(it.text);if(c.ok){finishPack(kind,it.text,f.name+' > '+it.name);return render()}}ui[C.msg]=(ar?'الملف "':'File "')+f.name+(ar?'" مضغوط (zip) ومفيهوش ملف حزمة صالح. جواه '+list.length+' ملف نصي/JSON. ده مش ملف الحزمة، اختار eu-pack.txt أو egypt-pack.txt.':'" is a zip with no valid pack inside ('+list.length+' text/JSON files). Pick eu-pack.txt or egypt-pack.txt.');return render()}finishPack(kind,decodeBytes(u8),f.name)}catch(x){ui[C.msg]=(ar?'مقدرتش أقرا الملف "':'Could not read file "')+f.name+'".'}render()}
 async function pasteClip(kind){const C=PK_CFG[kind],ar=AR();let t='';try{t=await navigator.clipboard.readText()}catch(x){ui[C.msg]=ar?'المتصفح منع قراءة الحافظة. الصق النص في الخانة اللي تحت واضغط استيراد.':'Clipboard blocked. Paste into the box below and press import.';return render()}if(!t||!t.trim()){ui[C.msg]=ar?'الحافظة فاضية. انسخ محتوى ملف الحزمة الأول.':'Clipboard is empty.';return render()}finishPack(kind,t.replace(/^\uFEFF/,'').trim(),ar?'الحافظة':'clipboard');render()}
-document.addEventListener('change',e=>{const el=e.target;if(el.dataset&&el.dataset.tabsel){ui.tab[el.dataset.tabsel]=el.value;render();return}if(el.id==='euFile'||el.id==='packFile'){const f=el.files&&el.files[0];if(f)importFromFile(el.id==='euFile'?'eu':'pk',f);el.value='';return}const a=el.dataset.act;if(a==='fmin'){ui.filt.minOvr=+el.value;render()}if(a==='fage'){ui.filt.maxAge=+el.value;render()}if(a==='fv'){ui.filt.maxV=+el.value;render()}});
+document.addEventListener('change',e=>{const el=e.target;if(el.dataset&&el.dataset.tabsel){ui.tab[el.dataset.tabsel]=el.value;render();return}if(el.id==='saveFile'){const f=el.files&&el.files[0];if(f){if(f.size>40e6){ui.svMsg=AR()?'الملف كبير أوي.':'File too large.';render()}else f.text().then(importSaveText)}el.value='';return}if(el.id==='euFile'||el.id==='packFile'){const f=el.files&&el.files[0];if(f)importFromFile(el.id==='euFile'?'eu':'pk',f);el.value='';return}const a=el.dataset.act;if(a==='fmin'){ui.filt.minOvr=+el.value;render()}if(a==='fage'){ui.filt.maxAge=+el.value;render()}if(a==='fv'){ui.filt.maxV=+el.value;render()}});
 function boot(){
  if(!load())S=null;
  if(S&&!S.shortlist)S.shortlist=[];
