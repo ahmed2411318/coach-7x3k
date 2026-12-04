@@ -1047,9 +1047,30 @@ G.boardApply=function(S,v,rec){const b=G.board(S),se=S.season,t=S.teams.find(x=>
  else if(v.sacked){S.sacked={season:se,pos:v.pos,tg:v.tg};
   G.msg(S,{k:'board',key:'bend'+se,ar:['الإدارة قررت إقالتك','فشل تاني ورا بعض: المركز '+v.pos+' والهدف '+v.tg+'. انتهت مهمتك مع النادي.'],en:['The board sacked you','Second failure in a row: '+v.pos+'th, target '+v.tg+'. Your time at the club is over.']})}
  else G.msg(S,{k:'board',key:'bend'+se,go:'table',ar:['إنذار رسمي من الإدارة','أنهيت الموسم في المركز '+v.pos+' والهدف '+v.tg+'. ده أول فشل. لو فشلت الموسم الجاي هتتقال.'],en:['Formal warning from the board','You finished '+v.pos+'th, target '+v.tg+'. First failure. Miss the target next season and you are sacked.']})};
+// ---- extra budget request: ask the board for money against a condition; accept or refuse; settled at season end ----
+G.askOffer=function(S){const b=G.board(S),t=S.teams.find(x=>x.id===S.user);const se=S.season;
+ const used=b.ask&&b.ask.season===se;const len=S.fixtures.length;
+ const late=S.round>=Math.floor(len*.8);
+ const hasCup=!!(S.cup&&!S.cup.champ);
+ const tgPos=Math.max(1,b.cur.tg-(b.cur.tg>3?2:0));
+ const cond=hasCup&&((S.seed+se)%2===0)?{k:'cup'}:{k:'pos',n:tgPos};
+ const amt=Math.max(1,Math.round(t.fin.tr*(cond.k==='cup'?.35:.3)*10)/10);
+ const pen=Math.round(amt*.5*10)/10;
+ return{used,state:used?b.ask.st:'none',late,cond,amt,pen,cur:used?b.ask:null}};
+G.askDo=function(S,accept){const b=G.board(S),o=G.askOffer(S),t=S.teams.find(x=>x.id===S.user),se=S.season;
+ if(o.used||o.late||S.sacked)return false;
+ if(!accept){b.ask={season:se,st:'refused',amt:o.amt,pen:0,cond:o.cond};return true}
+ b.ask={season:se,st:'accepted',amt:o.amt,pen:o.pen,cond:o.cond};t.fin.tr=Math.round((t.fin.tr+o.amt)*10)/10;
+ G.msg(S,{k:'board',key:'bask'+se,go:'home',ar:['الإدارة وافقت على ميزانية إضافية','زودنا ميزانية الانتقالات '+G.fmt(o.amt)+'. الشرط: '+(o.cond.k==='cup'?'تكسب الكأس المحلي':'تنهي الدوري في المركز '+o.cond.n+' أو أعلى')+'. لو ما اتحققش هنخصم '+G.fmt(o.pen)+'.'],en:['The board approved extra budget','We added '+G.fmt(o.amt)+' to your transfer budget. Condition: '+(o.cond.k==='cup'?'win the local cup':'finish '+o.cond.n+'th or better')+'. If it is not met we take back '+G.fmt(o.pen)+'.']});return true};
+G.askSettle=function(S,st,hrec){const b=G.board(S),a=b.ask;if(!a||a.season!==S.season||a.st!=='accepted')return;
+ const pos=st.findIndex(x=>x.id===S.user)+1,t=S.teams.find(x=>x.id===S.user),se=S.season;
+ const met=a.cond.k==='cup'?(S.cup&&S.cup.champ===S.user):pos<=a.cond.n;a.st=met?'met':'failed';hrec.ask={amt:a.amt,met,pen:met?0:a.pen,cond:a.cond};
+ if(met)G.msg(S,{k:'board',key:'baskend'+se,go:'home',ar:['تم شرط الميزانية الإضافية','حققت الشرط والإدارة هتسيب الميزانية كلها.'],en:['Budget condition met','You met the condition and the board lets you keep all of it.']});
+ else{t.fin.tr=Math.round((t.fin.tr-a.pen)*10)/10;G.msg(S,{k:'board',key:'baskend'+se,go:'home',ar:['الشرط ما اتحققش','الإدارة خصمت '+G.fmt(a.pen)+' من ميزانيتك.'],en:['Condition not met','The board took back '+G.fmt(a.pen)+' from your budget.']})}};
 G.endSeason=function(S){
  const r=G.rng((S.seed+S.season*101)>>>0);
  const st=G.standings(S);const hrec=G.histCapture(S,st);
+ G.askSettle(S,st,hrec);
  {const pos=st.findIndex(x=>x.id===S.user)+1;G.boardApply(S,G.boardVerdict(S,pos),hrec)}
  {const pos=st.findIndex(x=>x.id===S.user)+1;G.msg(S,{k:'board',key:'end'+S.season,go:'table',ar:['نهاية الموسم '+S.season+': المركز '+pos,'الموسم خلص. أنهيت الدوري في المركز '+pos+' من '+st.length+'. الإدارة هتحدد الهدف الجديد مع بداية الموسم.'],en:['Season '+S.season+' over: finished '+pos,'You finished '+pos+' of '+st.length+'. The board sets a new target next season.']})}
  {const m=G.mgr(S);const pos=st.findIndex(x=>x.id===S.user)+1;m.rep=Math.max(0,Math.min(100,m.rep+(pos<=1?8:pos<=3?4:pos<=10?1:pos>=16?-3:0)));m.pts+=pos<=3?2:1}
@@ -1058,9 +1079,10 @@ G.endSeason=function(S){
   let d=0;if(p.age<=21)d=r()*5-.5;else if(p.age<=25)d=r()*3-.5;else if(p.age<=29)d=r()*2.4-1.2;else if(p.age<=32)d=r()*2.5-2;else d=r()*3-3.2;
   if(p.team===S.user){{const f=G.fac(S);if(p.age<=29)d+=.15*(f.train-1);if(p.age<=21)d+=.2*(f.acad-1)}const mg=G.mgr(S);if(p.age<=29)d+=.2*(mg.train-1)+(p.pot>=80?.1*(mg.train-1):0);if(p.age<=21)d+=.3*(mg.youth-1);if(p.age>=30&&d<0)d*=1-.12*(mg.vet-1)}
   if(p.loan&&p.loan.from===S.user&&p.mins>=900)d+=.6;
-  d=Math.round(d);const nv=clamp(p.ovr+d,38,p.pot>p.ovr?Math.max(p.pot,p.ovr):p.ovr+1);
+  d=Math.round(d);const nv=clamp(p.ovr+d,38,Math.min(95,Math.max(p.pot,p.ovr)));
   const k=nv-p.ovr;if(p.team===S.user){if(k>0){G.xp(S,'train',3*k);if(p.age<=21)G.xp(S,'youth',3*k)}if(p.age>=30&&k>=0)G.xp(S,'vet',2)}p.ovr=nv;if(p.pos==='GK'&&p.gk)p.gk=clamp(p.gk+k,30,96);
   ['shoot','pass','def','pace','phys'].forEach(a=>{p[a]=clamp(p[a]+k+(r()<.5?0:(r()<.5?1:-1)),20,97)});
+  if(p.age>=24)p.pot-=p.age>=27?2:1;
   if(p.pot<p.ovr)p.pot=p.ovr;
   p.ct=Math.max(0,p.ct-1);p.apps=0;p.goals=0;p.ast=0;p.mins=0;p.rat=[];p.yel=0;p.inj=0;p.susp=0;p.fit=100;
   p.v=G.valueOf(p);
@@ -1074,9 +1096,12 @@ G.endSeason=function(S){
   // refill to 25
   const cnt={};t.pl.forEach(id=>{const p=S.players[id];cnt[p.pos]=(cnt[p.pos]||0)+1});
   const want={GK:3,CB:4,LB:2,RB:2,DM:2,CM:3,AM:2,LW:2,RW:2,ST:3};
-  Object.keys(want).forEach(pos=>{for(let i=(cnt[pos]||0);i<want[pos];i++){const p=mkPlayer(r,'P'+(S.nextId++),pos,t.base-8+r()*8,pick(r,NATS),t.id,17+Math.floor(r()*5));p.pot=Math.min(95,p.pot+4);S.players[p.id]=p;t.pl.push(p.id)}});
+  Object.keys(want).forEach(pos=>{for(let i=(cnt[pos]||0);i<want[pos];i++){const p=mkPlayer(r,'P'+(S.nextId++),pos,t.base-13+r()*8,pick(r,NATS),t.id,17+Math.floor(r()*5));p.pot=Math.min(95,p.pot+2);S.players[p.id]=p;t.pl.push(p.id)}});
   // budgets reset by position
  });
+ // free agents: old ones retire, the pool stays small (weakest and oldest leave first)
+ {const fa=Object.values(S.players).filter(p=>!p.team&&!(p.loan));fa.forEach(p=>{if(p.age>=34&&r()<(p.age>=37?1:.5))delete S.players[p.id]});
+  const left=Object.values(S.players).filter(p=>!p.team&&!p.loan).sort((a,b)=>(b.ovr-b.age*.5)-(a.ovr-a.age*.5));left.slice(60).forEach(p=>{delete S.players[p.id]})}
  // user's expiring players: keep list for UI, release
  const ut=S.teams.find(x=>x.id===S.user);const expired=ut.pl.filter(id=>S.players[id].ct<=0);expired.forEach(id=>{S.players[id].ct=2});
  S.expired=expired;
@@ -2016,7 +2041,13 @@ function bidV(){
 
 // ---------- board, history, save file ----------
 function boardCard(){const b=G.board(S);const st=G.standings(S);const pos=st.findIndex(x=>x.id===S.user)+1;const tg=b.cur.tg,ar=AR();const bad=pos>tg;
- return`<div class="card" id="boardCard"><h4>${ar?'هدف الإدارة':'Board objective'}<span class="tag ${bad?'t-wn':'t-ok'}">${bad?(ar?'متأخر عن الهدف':'Behind target'):(ar?'على الهدف':'On target')}</span></h4><div class="kv"><span>${ar?'الهدف: المركز':'Target: position'}</span><b><bdi dir="ltr">${tg}</bdi></b></div><div class="kv"><span>${ar?'مركزك الحالي':'Your position'}</span><b><bdi dir="ltr">${pos}</bdi></b></div><div class="kv"><span>${ar?'إنذارات':'Warnings'}</span><b><bdi dir="ltr">${b.warn} / 2</bdi></b></div><div class="hint">${ar?'الفشل مرتين ورا بعض معناه الإقالة. النجاح بيزود ميزانية الانتقالات.':'Missing the target twice in a row means the sack. Success adds to your transfer budget.'}</div></div>`}
+ return`<div class="card" id="boardCard"><h4>${ar?'هدف الإدارة':'Board objective'}<span class="tag ${bad?'t-wn':'t-ok'}">${bad?(ar?'متأخر عن الهدف':'Behind target'):(ar?'على الهدف':'On target')}</span></h4><div class="kv"><span>${ar?'الهدف: المركز':'Target: position'}</span><b><bdi dir="ltr">${tg}</bdi></b></div><div class="kv"><span>${ar?'مركزك الحالي':'Your position'}</span><b><bdi dir="ltr">${pos}</bdi></b></div><div class="kv"><span>${ar?'إنذارات':'Warnings'}</span><b><bdi dir="ltr">${b.warn} / 2</bdi></b></div><div class="hint">${ar?'الفشل مرتين ورا بعض معناه الإقالة. النجاح بيزود ميزانية الانتقالات.':'Missing the target twice in a row means the sack. Success adds to your transfer budget.'}</div>${askBlock()}</div>`}
+function askCond(c){const ar=AR();return c.k==='cup'?(ar?'تكسب الكأس المحلي':'Win the local cup'):(ar?`تنهي الدوري في المركز ${bd(c.n)} أو أعلى`:`Finish ${bd(c.n)}th or better`)}
+function askBlock(){const ar=AR();const o=G.askOffer(S);
+ if(o.used){const a=o.cur;const m={accepted:ar?'موافق. الشرط: ':'Accepted. Condition: ',refused:ar?'رفضت العرض.':'You refused the offer.',met:ar?'الشرط اتحقق.':'Condition met.',failed:ar?'الشرط ما اتحققش.':'Condition failed.'}[a.st];return`<div class="hint" id="askState">${m}${a.st==='accepted'?askCond(a.cond):''}</div>`}
+ if(o.late)return`<div class="hint">${ar?'باب طلب ميزانية إضافية اتقفل آخر الموسم.':'Extra budget requests are closed late in the season.'}</div>`;
+ if(ui.askOpen)return`<div class="card" id="askOffer" style="margin:8px 0 0"><h4>${ar?'عرض الإدارة':'Board offer'}</h4><div class="kv"><span>${ar?'ميزانية إضافية':'Extra budget'}</span><b>${money(o.amt)}</b></div><div class="kv"><span>${ar?'الشرط':'Condition'}</span><b>${askCond(o.cond)}</b></div><div class="kv"><span>${ar?'لو ما اتحققش بيتخصم':'Taken back if missed'}</span><b>${money(o.pen)}</b></div><div class="seg" style="margin-top:8px"><button class="on" data-act="askyes">${ar?'أوافق':'Accept'}</button><button data-act="askno">${ar?'أرفض':'Refuse'}</button></div></div>`;
+ return`<button class="btn w" data-act="askopen" style="margin-top:8px">${ar?'اطلب ميزانية إضافية':'Ask for extra budget'}</button>`}
 function boardLine(v){const ar=AR();if(v.ok)return(ar?'الإدارة هتكون راضية وهتزود ميزانية الانتقالات.':'The board will be pleased and will add to your transfer budget.');
  if(v.sacked)return(ar?'ده فشل تاني ورا بعض. الإدارة هتقيلك.':'A second failure in a row. The board will sack you.');return(ar?'تحت الهدف. هتاخد إنذار أول.':'Below target. You will get a first warning.')}
 function sackedV(){const ar=AR();const k=S.sacked;return`<div class="pg"><div class="card" id="sackCard" style="text-align:center"><div class="big">${ar?'تمت إقالتك':'You are sacked'}</div><div class="hint">${ar?`بعد موسم ${bd(k.season)} أنهيت في المركز ${bd(k.pos)} والهدف كان ${bd(k.tg)}، وده فشل تاني ورا بعض.`:`After the ${bd(k.season)} season you finished ${bd(k.pos)}, target ${bd(k.tg)}, a second failure in a row.`}</div></div>
@@ -2028,7 +2059,7 @@ function historyV(){const ar=AR();const h=(S.history||[]).slice().reverse();
  const sum=`<div class="card" id="histSum"><h4>${ar?'سجلك':'Your record'}</h4><div class="kv"><span>${ar?'مواسم':'Seasons'}</span><b><bdi dir="ltr">${h.length}</bdi></b></div><div class="kv"><span>${ar?'ألقاب الدوري':'League titles'}</span><b><bdi dir="ltr">${titles}</bdi></b></div><div class="kv"><span>${ar?'ألقاب الكأس':'Cup titles'}</span><b><bdi dir="ltr">${cups}</bdi></b></div><div class="kv"><span>${ar?'أفضل مركز':'Best finish'}</span><b><bdi dir="ltr">${best}</bdi></b></div></div>`;
  return`<div class="pg">${sum}${h.map(x=>{const r=x.rec;const bo=r&&r.board;return`<div class="card hrow"><h4>${bd(x.season+'/'+(x.season+1))}<span>${bo?`<span class="tag ${bo.sacked?'t-bad':bo.ok?'t-ok':'t-wn'}">${bo.sacked?(ar?'إقالة':'Sacked'):bo.ok?(ar?'هدف محقق':'Target met'):(ar?'إنذار':'Warning')}</span>`:''}</span></h4>
   <div class="kv"><span>${ar?'بطل الدوري':'Champion'}</span><b>${bd(tn(team(x.champ)))}</b></div><div class="kv"><span>${ar?'مركزك':'Your position'}</span><b><bdi dir="ltr">${x.user}</bdi></b></div>
-  ${r?`<div class="kv"><span>${ar?'نقاطك':'Your points'}</span><b><bdi dir="ltr">${r.pts} (${r.w}-${r.d}-${r.l})</bdi></b></div>${r.cup?`<div class="kv"><span>${ar?'بطل الكأس':'Cup winner'}</span><b>${bd(tn(team(r.cup)))}</b></div>`:''}<div class="kv"><span>${ar?'الهداف':'Top scorer'}</span><b>${r.scorer?pn(r.scorer)+' <bdi dir="ltr">('+r.scorer.g+')</bdi>':'-'}</b></div><div class="kv"><span>${ar?'أفضل لاعب':'Best player'}</span><b>${r.best?pn(r.best)+' <bdi dir="ltr">('+r.best.r+')</bdi>':'-'}</b></div>${bo?`<div class="kv"><span>${ar?'هدف الإدارة':'Board target'}</span><b><bdi dir="ltr">${bo.tg}</bdi></b></div>`:''}`:''}</div>`}).join('')}</div>`}
+  ${r?`<div class="kv"><span>${ar?'نقاطك':'Your points'}</span><b><bdi dir="ltr">${r.pts} (${r.w}-${r.d}-${r.l})</bdi></b></div>${r.cup?`<div class="kv"><span>${ar?'بطل الكأس':'Cup winner'}</span><b>${bd(tn(team(r.cup)))}</b></div>`:''}<div class="kv"><span>${ar?'الهداف':'Top scorer'}</span><b>${r.scorer?pn(r.scorer)+' <bdi dir="ltr">('+r.scorer.g+')</bdi>':'-'}</b></div><div class="kv"><span>${ar?'أفضل لاعب':'Best player'}</span><b>${r.best?pn(r.best)+' <bdi dir="ltr">('+r.best.r+')</bdi>':'-'}</b></div>${r.ask?`<div class="kv"><span>${ar?'ميزانية إضافية':'Extra budget'}</span><b>${bd(money(r.ask.amt))} · ${r.ask.met?(ar?'تم الشرط':'met'):(ar?'خصم ':'took back ')+bd(money(r.ask.pen))}</b></div>`:''}${bo?`<div class="kv"><span>${ar?'هدف الإدارة':'Board target'}</span><b><bdi dir="ltr">${bo.tg}</bdi></b></div>`:''}`:''}</div>`}).join('')}</div>`}
 const SAVE_KEYS=['teams','players','fixtures'];
 function saveJSON(){return JSON.stringify(S,function(k,v){if(k==='fxTmp'&&this===S)return undefined;if(k==='players'&&this===S&&S.fxTmp)return Object.fromEntries(Object.entries(v).filter(e=>e[0][0]!=='Z'));return v})}
 function validSave(o){return o&&typeof o==='object'&&!Array.isArray(o)&&Array.isArray(o.teams)&&o.teams.length>1&&o.players&&typeof o.players==='object'&&Array.isArray(o.fixtures)&&o.user!==undefined&&typeof o.season==='number'&&o.table&&typeof o.table==='object'&&o.v===1&&o.teams.some(t=>t.id===o.user)}
@@ -2263,6 +2294,9 @@ document.addEventListener('click',e=>{
   case'newgame':{S=G.newGame(Date.now()%100000+1,+d.i,getPack());S.settings.lang=localStorage.getItem('mgr_lang')||'ar';S.shortlist=[];save(false);go('home');break}
   case'auto_s':S.settings.autosave=d.v==='1';save(false);render();break;
   case'demotie':{const so=G.shootout(Math.random,.76,.76);const t={et:[0,0],pen:so.pen,pk:so.pk};toast((AR()?'دوري الأبطال: عديت للدور اللي بعده':'Champions League: through')+(AR()?' · سفر -4 لياقة · حمل ماتش -5 · 3 لاعيبة تعبانين':' · travel -4 · match load -5 · 3 tired starters'),'<div class="tb"><div class="ch"><span>'+(AR()?'مجموع الماتشين':'Aggregate')+'</span><b><bdi dir="ltr">2 - 2</bdi></b></div></div>'+tieFoot(t));break}
+  case'askopen':ui.askOpen=true;render();break;
+  case'askyes':G.askDo(S,true);ui.askOpen=false;autosave();render();break;
+  case'askno':G.askDo(S,false);ui.askOpen=false;autosave();render();break;
   case'svexport':exportSave();break;
   case'svpaste':importSaveText(($('#saveTxt')||{}).value||'');break;
   case'newcareer':localStorage.removeItem(SAVE);S=null;ui.screen='home';render();break;
